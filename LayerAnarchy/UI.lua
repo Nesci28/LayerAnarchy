@@ -1,6 +1,6 @@
 local _, LA = ...
 
-local UI = {}
+local UI = { Settings = {} }
 LA.UI = UI
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
@@ -30,11 +30,15 @@ local HUD_TEXT_TOP, HUD_LINE_GAP, HUD_WIDTH_STEP = 7, 3, 8
 local COG_SIZE, MINI_SIZE, CLOSE_SIZE = 13, 12, 13
 local SIZE = {
   line1 = 16, line2 = 13, button = 11, title = 11, option = 10, infinity = 16,
-  note = 12, hud = 12, stat = 11, caption = 9, seg = 10, chevron = 11, back = 11, layer = 11, layerSub = 10,
+  note = 12, hud = 12, stat = 11, caption = 9, seg = 10, chevron = 11, back = 11, layer = 11, layerSub = 10, report = 11,
 }
 local LIST = {
   NAME = "LayerAnarchyLayers", W = 176, ROW_H = 34, ROW_TOP = 5, WHEN_TOP = 6, LINE_GAP = 3,
   CHEVRON_W = 5, CHEVRON_GAP = 4, BACK_GAP = 2, TITLE_PAD = 3, TICK = 1, READY = "|cff5fd88a", WAIT = "|cfff0a64a",
+}
+local REPORT = {
+  NAME = "LayerAnarchyReport", FONT = "LayerAnarchyReportFont", TITLE = "Layer Anarchy diag", HINT = "Ctrl+C copies",
+  W = 460, TEXT_H = 300, PAD = 6, BAR_GAP = 4, BUTTON_GAP = 6,
 }
 local CROSS, PLUS = { 45, -45 }, { 0, 90 }
 local MAX_INVITES, SCALE_MIN, SCALE_MAX, SCALE_STEP = 100, 0.7, 1.5, 0.05
@@ -49,7 +53,7 @@ local C = {
   hover = { 1, 1, 1, 0.07 }, text = rgb("e6e6e6"), white = rgb("f2f2f2"), bright = rgb("ffffff"),
   note = rgb("d9d9d9"), dim = rgb("76787e"), value = rgb("cfcfcf"), muted = rgb("8d8f95"), faint = rgb("5c5f66"),
   gold = rgb("e8cc6a"), green = rgb("5fd88a"), amber = rgb("f0a64a"), grey = rgb("9a9a9a"), soft = rgb("b9b9b4"),
-  shadow = { 0, 0, 0, 0.8 }, goldHot = rgb("ffe38a"), rule = rgb("2b2c31"), busy = rgb("5fd88a", 0.08),
+  shadow = { 0, 0, 0, 0.8 }, goldHot = rgb("ffe38a"), rule = rgb("2b2c31"), busy = rgb("5fd88a", 0.08), well = rgb("141518"),
 }
 local TONE = { idle = C.soft, swap = C.green, fail = C.amber, host = C.gold, off = C.dim, warn = C.amber }
 local BORDER = { neutral = rgb("4a4c52"), swap = rgb("3fbf6a"), fail = rgb("e0912e"), host = rgb("d8b84a") }
@@ -394,6 +398,7 @@ local function optionRow(list, i, text, key)
   r.key, r.pill = key, pill
   r:SetScript("OnClick", function(self) LA.ToggleSetting(self.key) end)
   rows[i] = r
+  UI.Settings[#UI.Settings + 1] = { key, text }
 end
 
 local function commit(sl, v)
@@ -454,6 +459,7 @@ local function sliderRow(list, i, text, key, lo, hi, step, fmt, tip)
     r:SetScript("OnLeave", hideTip)
   end
   sliders[#sliders + 1] = sl
+  UI.Settings[#UI.Settings + 1] = { key, text, fmt }
 end
 
 local function invitesText(v)
@@ -495,8 +501,78 @@ local function buildOptions()
   sliderRow(list, #OPTIONS + 1, "Invites per hour", "invitesPerHour", 0, MAX_INVITES, 1, invitesText,
     "As host. Players report silences for invite spam; threshold unknown.")
   sliderRow(list, #OPTIONS + 2, "Scale", "scale", SCALE_MIN, SCALE_MAX, SCALE_STEP, scaleText)
-  fitDrawer(d, (#OPTIONS + 2) * OPT_H)
+  local y = (#OPTIONS + 2) * OPT_H + REPORT.BUTTON_GAP
+  local diag = button(list, ANCHORED_W, ROW)
+  diag:SetPoint("TOPLEFT", 0, -y)
+  diag:SetPoint("TOPRIGHT", 0, -y)
+  setText(diag.label, "Diagnostics")
+  diag:SetScript("OnClick", LA.ShowDiag)
+  fitDrawer(d, y + ROW)
   d.sync = syncOptions
+end
+
+function REPORT.Fill()
+  REPORT.text:SetText(REPORT.body)
+  REPORT.text:SetFocus()
+  REPORT.edit:HighlightText()
+end
+
+function REPORT.Build()
+  local f = CreateFrame("Frame", REPORT.NAME, UIParent)
+  f:SetSize(REPORT.W, HEAD_TOP + HEAD_H + REPORT.TEXT_H + DRAWER_BOTTOM)
+  f:SetPoint("CENTER")
+  f:SetFrameStrata("DIALOG")
+  f:SetClampedToScreen(true)
+  f:SetMovable(true)
+  f:SetDontSavePosition(true)
+  f:EnableMouse(true)
+  skin(f, C.bg, BORDER.neutral)
+  tinsert(UISpecialFrames, REPORT.NAME)
+  local head = CreateFrame("Frame", nil, f)
+  head:SetHeight(HEAD_H)
+  head:SetPoint("TOPLEFT", DRAWER_INSET, -HEAD_TOP)
+  head:SetPoint("TOPRIGHT", -DRAWER_INSET, -HEAD_TOP)
+  head:EnableMouse(true)
+  head:RegisterForDrag("LeftButton")
+  head:SetScript("OnDragStart", function() f:StartMoving() end)
+  head:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+  label(head, FONT, SIZE.title, C.value, REPORT.TITLE)
+  local close = glyphButton(head, function() f:Hide() end, icon(CLOSE_SIZE, ICON.minus, CROSS))
+  close:SetPoint("RIGHT")
+  local hint = fontString(head, NARROW, SIZE.seg, C.dim)
+  hint:SetPoint("RIGHT", close, "LEFT", -SEG_GAP, 0)
+  setText(hint, REPORT.HINT)
+  local well = CreateFrame("Frame", nil, f)
+  well:SetPoint("TOPLEFT", head, "BOTTOMLEFT")
+  well:SetPoint("BOTTOMRIGHT", -DRAWER_INSET, DRAWER_BOTTOM)
+  skin(well, C.well, C.rule)
+  local bar = CreateFrame("EventFrame", nil, well, "MinimalScrollBar")
+  bar:SetPoint("TOPRIGHT", -REPORT.PAD, -REPORT.PAD)
+  bar:SetPoint("BOTTOMRIGHT", -REPORT.PAD, REPORT.PAD)
+  local text = CreateFrame("Frame", nil, well, "ScrollingEditBoxTemplate")
+  text:SetPoint("TOPLEFT", REPORT.PAD, -REPORT.PAD)
+  text:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", -REPORT.BAR_GAP, 0)
+  ScrollUtil.RegisterScrollBoxWithScrollBar(text:GetScrollBox(), bar)
+  CreateFont(REPORT.FONT):SetFont(NARROW, SIZE.report, "")
+  local edit = text:GetEditBox()
+  -- the template's SetText re-applies edit.fontName
+  edit.fontName = REPORT.FONT
+  text:SetFontObject(REPORT.FONT)
+  text:SetTextColor(CreateColor(C.note[1], C.note[2], C.note[3]))
+  text:RegisterCallback("OnTextChanged", function(_, _, typed) if typed then REPORT.Fill() end end, REPORT)
+  text:RegisterCallback("OnEscapePressed", function() f:Hide() end, f)
+  edit:HookScript("OnMouseUp", function(self) self:HighlightText() end)
+  f:SetScript("OnHide", function() text:ClearFocus() end)
+  REPORT.frame, REPORT.text, REPORT.edit = f, text, edit
+  thinEdges()
+end
+
+function UI.Report(body)
+  if not REPORT.frame then REPORT.Build() end
+  REPORT.body = body
+  REPORT.frame:Show()
+  REPORT.Fill()
+  return true
 end
 
 local function drawCell(fs, n, positive, text)

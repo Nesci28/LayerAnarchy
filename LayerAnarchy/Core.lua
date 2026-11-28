@@ -21,7 +21,7 @@ local API_CHECKS = {
 
 local TOKEN_MIN, TOKEN_MAX = 100000, 999999
 local MINUTE, HOUR, DAY = 60, 3600, 86400
-local LOG_MAX, LOG_SHOWN, FLASH_FOR, WAKE_SLACK = 400, 30, 10, 0.02
+local LOG_MAX, LOG_SHOWN, ERRORS_SHOWN, FLASH_FOR, WAKE_SLACK = 400, 100, 10, 10, 0.02
 local MIN_WINDOW, MOVES_MAX, LOCKOUTS_MAX, SECONDS_SHOWN = 300, 200, 50, 60
 local COUNTDOWN_MINUTES = { 5, 10, 15, 30, 45 }
 local BORDER_BEFORE, BORDER_AFTER, TRANSFER_SETTLE, SIGHTINGS_HELD = 10, 2, 2, 3
@@ -938,7 +938,7 @@ local function noteMoveBack(at)
   local back = {
     at = date("%H:%M:%S"), zone = LA.ZoneMapID(), host = m and m.host or "?",
     grouped = since(m and m.joinedAt, m and m.leftAt), stayed = since(m and m.movedAt, m and m.leftAt),
-    after = m and m.leftAt and since(m.leftAt, at) or "still grouped",
+    after = m and m.leftAt and (since(m.leftAt, at) .. " after leaving") or "while still grouped",
     phase = m and (PHASES[m.phase] or tostring(m.phase)) or "?",
   }
   local backs = LA.db.backs or {}
@@ -1129,14 +1129,16 @@ local function countsText()
   return table.concat(keys, ", ")
 end
 
-local function printLog(n)
-  local log = LA.db.log
-  local at = logIndex(LA.db)
+local function logLines(n, keep)
+  local log, at, out = LA.db.log, logIndex(LA.db), {}
   for back = n, 1, -1 do
     local line = log[(at - 1 - back) % LOG_MAX + 1]
-    if line then print(line) end
+    if line and (not keep or keep(line)) then out[#out + 1] = line end
   end
+  return out
 end
+
+local function isError(line) return line:match("^%S+ error ") ~= nil end
 
 local function tallies(prefix)
   local t = LA.db.tallies
@@ -1144,22 +1146,85 @@ local function tallies(prefix)
     t[prefix .. "same"] or 0, t[prefix .. "noshow"] or 0)
 end
 
-local function printDiag()
-  local v, c = LA.View(), LA.char
-  print(string.format("%s %s %s · %s · restricted=%s", TITLE, LA.VERSION, v.label, v.status,
-    tostring(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted())))
-  print(string.format("moves=%d learned=%s window=%s lockouts=%d", #c.moves, tostring(c.learned.count),
-    tostring(c.learned.window), #c.lockouts))
-  print("missing APIs: " .. missingApis())
-  local counted = countsText()
-  if counted ~= "" then print("counts: " .. counted) end
-  print("hosted: " .. tallies("host.") .. " · flying: " .. tallies("fly."))
-  for _, b in ipairs(LA.db.backs or EMPTY) do
-    print(string.format("moved back %s · %s · zone %s · grouped %s · left %s after the move · back %s after leaving · host phase %s",
-      b.at, b.host, tostring(b.zone), b.grouped, b.stayed, b.after, b.phase))
+local function settingsText()
+  local changed = {}
+  for _, row in ipairs(LA.UI.Settings) do
+    local key, name, fmt = row[1], row[2], row[3]
+    local v = LA.Setting(key)
+    if v ~= DEFAULTS[key] then changed[#changed + 1] = name .. " " .. (fmt and (fmt(v)) or (v and "on" or "off")) end
   end
-  printLog(LOG_SHOWN)
+  return #changed > 0 and table.concat(changed, " · ") or "none"
 end
+
+local function channelsText()
+  local ours = {}
+  for _, name in pairs(mine) do
+    local id = LA.ChannelId(name)
+    if id then ours[#ours + 1] = { id, name } end
+  end
+  table.sort(ours, function(a, b) return a[1] < b[1] end)
+  for i, c in ipairs(ours) do ours[i] = c[1] .. " " .. c[2] end
+  return #ours > 0 and table.concat(ours, " · ") or "none"
+end
+
+local function seconds(sec) return sec and ("%.1fs"):format(sec) or "–" end
+
+local function appendAll(lines, more)
+  for _, line in ipairs(more) do lines[#lines + 1] = line end
+end
+
+local function diagLines()
+  local v, c, st = LA.View(), LA.char, LA.Stats.View()
+  local version, build = GetBuildInfo()
+  local window = LA.Setting("statsWindow") == "session" and "this session" or "last hour"
+  local lines = {
+    ("Layer Anarchy %s · game %s.%s · %s · %s (%s)"):format(LA.VERSION, version, build, GetLocale(), GetZoneText(), tostring(LA.ZoneMapID())),
+    ("%s · %s · addon messages %s"):format(v.label, v.status,
+      C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() and "restricted" or "not restricted"),
+    "",
+    "Changed settings: " .. settingsText(),
+    "",
+    "Networks, " .. window .. ":",
+  }
+  for _, net in ipairs(nets) do
+    local seen, talking, hosts = LA.Stats.Net(net.id)
+    lines[#lines + 1] = ("  %s: %d seen · %d talking%s"):format(net.name, seen, talking, hosts and (" · " .. hosts .. " hosts") or "")
+  end
+  local thisHour, limit = LA.Limit.ThisHour()
+  appendAll(lines, {
+    "Our channels: " .. channelsText(),
+    "",
+    ("Swaps this hour: %d%s · window %s · lockouts %d"):format(thisHour, limit and (" of " .. limit .. " (learned)") or "",
+      tostring(c.learned.window), #c.lockouts),
+    ("Swaps, %s: %d · avg %s · best %s · invites taken %d, same layer %d, late %d"):format(window, st.swaps, seconds(st.avg),
+      seconds(st.best), st.taken, st.same, st.late),
+    "Hosted: " .. tallies("host.") .. " · flying: " .. tallies("fly."),
+  })
+  local counted = countsText()
+  if counted ~= "" then lines[#lines + 1] = "Counts: " .. counted end
+  local backs = LA.db.backs or EMPTY
+  lines[#lines + 1] = "Moved back:" .. (#backs > 0 and "" or " none")
+  for _, b in ipairs(backs) do
+    lines[#lines + 1] = ("  %s %s · zone %s · grouped %s · left %s after the move · back %s · host phase %s"):format(
+      b.at, b.host, tostring(b.zone), b.grouped, b.stayed, b.after, b.phase)
+  end
+  lines[#lines + 1] = ""
+  LA.Layers.Report(lines)
+  local errors = logLines(LOG_MAX, isError)
+  appendAll(lines, { "", "Missing APIs: " .. missingApis(), "Errors:" .. (#errors > 0 and "" or " none") })
+  for i = math.max(1, #errors - ERRORS_SHOWN + 1), #errors do lines[#lines + 1] = "  " .. errors[i] end
+  appendAll(lines, { "", ("Log (last %d):"):format(LOG_SHOWN) })
+  appendAll(lines, logLines(LOG_SHOWN))
+  return lines
+end
+
+local function showDiag()
+  local lines = diagLines()
+  if LA.Try("ui", LA.UI.Report, table.concat(lines, "\n")) then return end
+  for _, line in ipairs(lines) do print(line) end
+end
+
+LA.ShowDiag = showDiag
 
 local function cpuShare(metric)
   local P = C_AddOnProfiler
@@ -1184,7 +1249,7 @@ local function setHost(on) return function() LA.SetSetting("help", on) end end
 local COMMANDS = {
   swap = LayerAnarchy_Swap, focus = LayerAnarchy_Focus,
   ["host on"] = setHost(true), ["host off"] = setHost(false),
-  diag = printDiag, ["diag perf"] = printPerf,
+  diag = showDiag, ["diag perf"] = printPerf,
 }
 
 function LA.Command(text, fn) COMMANDS[text] = fn end

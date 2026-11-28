@@ -516,20 +516,28 @@ function Layers.List()
   return rows
 end
 
-local function printLayers()
+function Layers.Report(lines)
   local z = here
-  if not z then return LA.Print("layers: no open-world zone") end
-  LA.Print(("layers: zone %d, %s%s"):format(z.id, Layers.Label(), z.expect and (" (on " .. z.rec.letter .. ")") or ""))
+  if not z then
+    lines[#lines + 1] = "Layers: no open-world zone"
+    return lines
+  end
+  lines[#lines + 1] = ("Layers in zone %d: %s%s"):format(z.id, Layers.Label(), z.expect and (" (on " .. z.rec.letter .. ")") or "")
   local now = time()
   for i = 1, #LETTERS do
     local rec = z.store.records[LETTERS:sub(i, i)]
     if rec then
       local all, n = 0, hostsOn(rec, now)
       for _ in pairs(rec.hosts) do all = all + 1 end
-      print(("  %s creatures %d, hosts %d/%d, %s"):format(labelOf(rec), rec.size, n, all,
-        rec.leftAt and ("left " .. span(now - rec.leftAt) .. " ago") or "current"))
+      lines[#lines + 1] = ("  %s creatures %d, hosts %d/%d, %s"):format(labelOf(rec), rec.size, n, all,
+        rec.leftAt and ("left " .. span(now - rec.leftAt) .. " ago") or "current")
     end
   end
+  return lines
+end
+
+local function printLayers()
+  for _, line in ipairs(Layers.Report({})) do print(line) end
 end
 
 function Layers.Init()

@@ -39,7 +39,7 @@ I wanted one that talks to all of them and stays out of my way, so I made **Laye
 - `/la` shows or hides the window
 - `/la swap` swaps
 - `/la focus` puts the controller on the window
-- `/la diag` prints a report, handy for bug reports
+- `/la diag` (or **Diagnostics** in the options) opens a report to copy into bug reports
 
 To swap with a key, bind **Swap layer** in the game's Keybindings, under Layer Anarchy.
 

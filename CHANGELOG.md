@@ -3,7 +3,7 @@
 ## 0.2.5
 
 - **Accept and leave automatically** is now two options: **Accept invites automatically** and **Leave the host's group automatically**. Untick the second to stay in the host's group after a swap and leave it yourself. If you had the old option off, both start off.
-- `/la diag` lists your recent "moved back" swaps: how long you were in the group, when you left, and how soon the game moved you back.
+- **Diagnostics** at the bottom of the options (or `/la diag`) opens a window with a full report, already selected: press Ctrl+C and paste it into a bug report. It covers your changed settings, the networks, your swaps, recent "moved back" swaps with their timing, the layers in your zone, errors and the last 100 log lines.
 
 ## 0.2.4
 
