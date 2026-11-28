@@ -98,7 +98,6 @@ function LA.Log(kind, ...)
   db.logAt = at % LOG_MAX + 1
 end
 
-function LA.LogError(...) LA.Log("error", LA.VERSION, ...) end
 
 function LA.Count(key) counts[key] = (counts[key] or 0) + 1 end
 
@@ -112,7 +111,7 @@ function LA.Print(text) print(TITLE .. ": " .. text) end
 function LA.Try(where, fn, ...)
   local ok, result = pcall(fn, ...)
   if ok then return result end
-  LA.LogError(where, result)
+  LA.Log("error", where, result)
 end
 
 function LA.Guard(where, fn) return function(...) return LA.Try(where, fn, ...) end end
@@ -265,7 +264,7 @@ end
 function LA.SendAddon(prefix, text, chatType, target)
   local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, text, chatType, target)
   if not ok then
-    LA.LogError("send", prefix, chatType, result)
+    LA.Log("error", "send", prefix, chatType, result)
     return nil
   end
   if chatType == "WHISPER" then stampWhisper(target, result) end
@@ -1084,8 +1083,9 @@ local function onAddonLoaded(_, name)
   LA.Off("ADDON_LOADED", onAddonLoaded)
   LayerAnarchyDB = LayerAnarchyDB or {}
   local db = LayerAnarchyDB
-  db.settings, db.nets, db.chars = db.settings or {}, db.nets or {}, db.chars or {}
-  db.channels, db.log, db.tallies = db.channels or {}, db.log or {}, db.tallies or {}
+  db.settings, db.nets, db.chars, db.channels = db.settings or {}, db.nets or {}, db.chars or {}, db.channels or {}
+  if db.diagFor ~= LA.VERSION then db.diagFor, db.log, db.logAt, db.tallies, db.backs = LA.VERSION, nil, nil, nil, nil end
+  db.log, db.tallies = db.log or {}, db.tallies or {}
   for version = (db.version or 0) + 1, #MIGRATE do MIGRATE[version](db) end
   db.version = #MIGRATE
   sweepSettings(db.settings)
