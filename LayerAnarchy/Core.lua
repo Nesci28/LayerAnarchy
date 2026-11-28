@@ -98,6 +98,8 @@ function LA.Log(kind, ...)
   db.logAt = at % LOG_MAX + 1
 end
 
+function LA.LogError(...) LA.Log("error", LA.VERSION, ...) end
+
 function LA.Count(key) counts[key] = (counts[key] or 0) + 1 end
 
 function LA.Tally(key)
@@ -110,7 +112,7 @@ function LA.Print(text) print(TITLE .. ": " .. text) end
 function LA.Try(where, fn, ...)
   local ok, result = pcall(fn, ...)
   if ok then return result end
-  LA.Log("error", where, result)
+  LA.LogError(where, result)
 end
 
 function LA.Guard(where, fn) return function(...) return LA.Try(where, fn, ...) end end
@@ -263,7 +265,7 @@ end
 function LA.SendAddon(prefix, text, chatType, target)
   local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, text, chatType, target)
   if not ok then
-    LA.Log("error", "send", prefix, chatType, result)
+    LA.LogError("send", prefix, chatType, result)
     return nil
   end
   if chatType == "WHISPER" then stampWhisper(target, result) end
@@ -422,7 +424,7 @@ function LA.ClearPrefill()
   endPrefill()
 end
 
-local joins, mine, placed, reloaded = {}, {}, {}
+local joins, mine, wanted, placed, reloaded = {}, {}, {}, {}
 
 LA.On("PLAYER_ENTERING_WORLD", function(_, _, isReloadingUi)
   if reloaded == nil then reloaded = LA.Safe(isReloadingUi) == true end
@@ -483,6 +485,7 @@ local function startJoin(job)
 end
 
 function LA.JoinChannel(owner, name, pw, onDone)
+  wanted[name] = owner
   startJoin({ owner = owner, name = name, pw = pw, onDone = onDone })
 end
 
@@ -493,6 +496,9 @@ function LA.LeaveChannels(owner, keep)
       if mine[name:lower()] and LA.ChannelId(name) then pcall(LeaveChannelByName, name) end
       mine[name:lower()], channels[name] = nil, nil
     end
+  end
+  for name, by in pairs(wanted) do
+    if by == owner and not keep[name] then wanted[name] = nil end
   end
 end
 
@@ -968,7 +974,7 @@ local function onTransfer()
   local wasRefresh = refreshAt ~= nil
   refreshAt = nil
   LA.Layers.Hold(SIGHTINGS_HELD)
-  if LA.Swap.ClaimsTransfer() then return end
+  if LA.Swap.TakeTransfer(crossedBorder(GetTime())) then return end
   -- the zone change of a border crossing can arrive after its transfer
   LA.After(TRANSFER_SETTLE, judgeTransfer, GetTime(), wasRefresh)
 end
@@ -1022,6 +1028,7 @@ local function watchTransfers()
 end
 
 local function start()
+  LA.Log("login", LA.VERSION, date("%Y-%m-%d"))
   local others
   LA.disabled, offBy, others = otherLoaded()
   if LA.disabled then
@@ -1157,14 +1164,14 @@ local function settingsText()
 end
 
 local function channelsText()
-  local ours = {}
-  for _, name in pairs(mine) do
+  local list = {}
+  for name, owner in pairs(wanted) do
     local id = LA.ChannelId(name)
-    if id then ours[#ours + 1] = { id, name } end
+    list[#list + 1] = { id or math.huge, ("%s %s (%s%s)"):format(id or "–", name, owner, mine[name:lower()] and ", ours" or "") }
   end
-  table.sort(ours, function(a, b) return a[1] < b[1] end)
-  for i, c in ipairs(ours) do ours[i] = c[1] .. " " .. c[2] end
-  return #ours > 0 and table.concat(ours, " · ") or "none"
+  table.sort(list, function(a, b) return a[1] < b[1] end)
+  for i, c in ipairs(list) do list[i] = c[2] end
+  return #list > 0 and table.concat(list, " · ") or "none"
 end
 
 local function seconds(sec) return sec and ("%.1fs"):format(sec) or "–" end
@@ -1179,8 +1186,8 @@ local function diagLines()
   local window = LA.Setting("statsWindow") == "session" and "this session" or "last hour"
   local lines = {
     ("Layer Anarchy %s · game %s.%s · %s · %s (%s)"):format(LA.VERSION, version, build, GetLocale(), GetZoneText(), tostring(LA.ZoneMapID())),
-    ("%s · %s · addon messages %s"):format(v.label, v.status,
-      C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() and "restricted" or "not restricted"),
+    ("%s · %s · addon chat %s"):format(v.label, v.status,
+      C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() and "blocked" or "allowed"),
     "",
     "Changed settings: " .. settingsText(),
     "",
@@ -1192,7 +1199,7 @@ local function diagLines()
   end
   local thisHour, limit = LA.Limit.ThisHour()
   appendAll(lines, {
-    "Our channels: " .. channelsText(),
+    "Channels: " .. channelsText(),
     "",
     ("Swaps this hour: %d%s · window %s · lockouts %d"):format(thisHour, limit and (" of " .. limit .. " (learned)") or "",
       tostring(c.learned.window), #c.lockouts),

@@ -245,7 +245,7 @@ function Host.Invite(name, netId)
   local sent, err = pcall(C_PartyInfo.InviteUnit, name)
   if not sent then
     Host.guests[key] = nil
-    LA.Log("error", "invite", name, err)
+    LA.LogError("invite", name, err)
     return false
   end
   LA.Gate("invite", key, 0)

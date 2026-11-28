@@ -5,7 +5,7 @@ LA.Swap = Swap
 
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
 local JOIN_WAIT, VERDICT_AFTER, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 3, 6, 3
-local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP = 6, 90, 3, 4, 120
+local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE = 6, 90, 3, 4, 120, 10
 local HOUR = 3600
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
@@ -180,6 +180,7 @@ local function retry(why, note)
     refuse(s, s.hostKey)
     LA.Each("OnHostFailed", s, why, s.host)
   end
+  if s.phase == "joined" then s.lastHost, s.lastHostAt = s.host, GetTime() end
   setPhase(s, "asking")
   s.host, s.hostKey, s.leaving = nil, nil, nil
   s.note, s.noteUntil = note, GetTime() + NOTE_FOR
@@ -324,7 +325,6 @@ function Swap.Busy() return cur ~= nil end
 
 function Swap.Target() return cur and cur.target and cur.target.record end
 
-function Swap.ClaimsTransfer() return cur ~= nil and cur.phase == "joined" end
 
 local function lateAsk() return GetTime() < lateUntil and lastAsk or nil end
 
@@ -511,6 +511,29 @@ local function onTransfer()
   LA.Refresh()
 end
 
+-- the game can move you seconds after you leave a host's group: that move is the host's
+local function movedLate(s)
+  s.host = s.lastHost
+  LA.Each("StopAsk", s)
+  LA.Limit.Moved()
+  LA.Moved("late")
+  LA.Layers.Landed(s.host, s.target and s.target.record)
+  finish("moved")
+end
+
+function Swap.TakeTransfer(border)
+  local s = cur
+  if not s then return false end
+  if s.phase == "joined" then
+    onTransfer()
+    return true
+  end
+  local late = s.lastHostAt and GetTime() - s.lastHostAt <= LATE_MOVE
+  if border or not late or (s.phase ~= "asking" and s.phase ~= "invited") then return false end
+  movedLate(s)
+  return true
+end
+
 local function removedByHost() return removedAt ~= nil and GetTime() - removedAt < SYSTEM_FRESH end
 
 local function onGroupLeft()
@@ -548,7 +571,6 @@ function Swap.Init()
   LA.On("PARTY_INVITE_CANCEL", onInviteCancelled)
   LA.On("GROUP_JOINED", onJoined)
   LA.On("GROUP_ROSTER_UPDATE", onRoster)
-  LA.On("SHARD_TRANSFER", onTransfer)
   LA.On("GROUP_LEFT", onGroupLeft)
   LA.On("CHAT_MSG_SYSTEM", onSystem)
   LA.On("PLAYER_ENTERING_WORLD", leaveStaleSwap)

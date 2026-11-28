@@ -119,7 +119,7 @@ local function sendWho(p)
   who.sentAt = GetTime()
   local ok, err = pcall(C_FriendList.SendWho, WHO_TAG_ZONE .. '"' .. p.zoneName .. '"', WHO_ORIGIN, whoFilters(p.zone, who.round))
   if not ok then
-    LA.Log("error", "who", err)
+    LA.LogError("who", err)
     return whoDone(p, nil, "error")
   end
   LA.Log("who", p.zone, who.round)
