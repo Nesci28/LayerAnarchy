@@ -3,7 +3,7 @@ LA.VERSION = C_AddOns.GetAddOnMetadata(ADDON, "Version")
 
 local TITLE = "|cffe8cc6aLayer Anarchy|r"
 local DEFAULTS = {
-  help = true, hostWhileFlying = true, hostWhileQueued = false, auto = true, sound = false, askAutoLayer = true, invitesPerHour = 0,
+  help = true, hostWhileFlying = true, hostWhileQueued = false, auto = true, autoLeave = true, sound = false, askAutoLayer = true, invitesPerHour = 0,
   locked = false, scale = 1, minimized = false, hidden = false, statsWindow = "hour", minimap = false,
 }
 local UNDEFAULTED = { point = true }
@@ -928,19 +928,39 @@ local backWatch
 
 function LA.WatchMoveBack(epoch, seconds) backWatch = { epoch = epoch, untilAt = GetTime() + seconds } end
 
-local function movedBack()
+local PHASES = { [0] = "phasing", [1] = "sharding", [2] = "war mode", [3] = "chromie time" }
+local BACKS_KEPT = 10
+
+local function since(from, to) return from and to and ("%.1fs"):format(to - from) or "–" end
+
+local function noteMoveBack(at)
+  local m = LA.Swap.Landed()
+  local back = {
+    at = date("%H:%M:%S"), zone = LA.ZoneMapID(), host = m and m.host or "?",
+    grouped = since(m and m.joinedAt, m and m.leftAt), stayed = since(m and m.movedAt, m and m.leftAt),
+    after = m and m.leftAt and since(m.leftAt, at) or "still grouped",
+    phase = m and (PHASES[m.phase] or tostring(m.phase)) or "?",
+  }
+  local backs = LA.db.backs or {}
+  LA.db.backs = backs
+  backs[#backs + 1] = back
+  if #backs > BACKS_KEPT then table.remove(backs, 1) end
+  LA.Log("moved", "moved back", (LA.Layers.Label()), back.host, back.grouped, back.stayed, back.after, back.phase)
+end
+
+local function movedBack(at)
   local w = backWatch
   backWatch = nil
   if not (w and GetTime() < w.untilAt) then return false end
   LA.char.epoch = w.epoch
   LA.Layers.MovedBack(w.epoch)
-  LA.Log("moved", "moved back", (LA.Layers.Label()))
+  noteMoveBack(at)
   LA.Flash("Moved back – try again")
   return true
 end
 
 local function judgeTransfer(at, wasRefresh)
-  if not wasRefresh and (crossedBorder(at) or movedBack()) then return end
+  if not wasRefresh and (crossedBorder(at) or movedBack(at)) then return end
   LA.Moved(wasRefresh and "world refresh" or "transfer")
 end
 
@@ -1041,6 +1061,9 @@ local MIGRATE = {
     end
     db.chars["?"] = nil
   end,
+  function(db)
+    if db.settings.auto == false then db.settings.autoLeave = false end
+  end,
 }
 
 local function sweepSettings(settings)
@@ -1131,6 +1154,10 @@ local function printDiag()
   local counted = countsText()
   if counted ~= "" then print("counts: " .. counted) end
   print("hosted: " .. tallies("host.") .. " · flying: " .. tallies("fly."))
+  for _, b in ipairs(LA.db.backs or EMPTY) do
+    print(string.format("moved back %s · %s · zone %s · grouped %s · left %s after the move · back %s after leaving · host phase %s",
+      b.at, b.host, tostring(b.zone), b.grouped, b.stayed, b.after, b.phase))
+  end
   printLog(LOG_SHOWN)
 end
 

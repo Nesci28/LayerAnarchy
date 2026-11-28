@@ -16,6 +16,10 @@ local abandonedAt, removedAt, leftToPlayer
 
 local function setPhase(s, phase) s.phase, s.phaseAt = phase, GetTime() end
 
+local landed
+
+function Swap.Landed() return landed end
+
 local function leave(s, why)
   s.leaving = true
   LA.LeaveGroup(why)
@@ -358,7 +362,7 @@ local function askingStatus(s, v)
 end
 
 local function movedStatus(s)
-  if not (LA.Setting("auto") and s.leaveAt) then return "Moved" end
+  if not (LA.Setting("autoLeave") and s.leaveAt) then return "Moved" end
   local wait = s.leaveAt - GetTime()
   local shown = math.max(0, math.ceil(wait))
   if shown > 0 then LA.WakeIn(wait - (shown - 1)) end
@@ -471,7 +475,8 @@ local function onJoined()
   end
   if not awaitingJoin(s) or not IsInGroup() then return end
   setPhase(s, "joined")
-  s.leaving = false
+  local unit = LA.UnitFor(s.hostKey)
+  s.joinedAt, s.hostPhase, s.leaving = GetTime(), unit and LA.Safe(UnitPhaseReason(unit)), false
   s.joins = s.joins + 1
   LA.char.swapHost = { key = s.hostKey, at = time() }
   LA.After(VERDICT_AFTER, verdict, s, s.joins)
@@ -498,7 +503,8 @@ local function onTransfer()
   LA.Moved("swap")
   LA.Layers.Landed(s.host, s.target and s.target.record)
   LA.WatchMoveBack(s.epochBefore, LEAVE_AFTER + MOVED_BACK_WATCH + SETTLE_MARGIN)
-  if LA.Setting("auto") then
+  landed = { host = s.host, joinedAt = s.joinedAt, movedAt = GetTime(), phase = s.hostPhase }
+  if LA.Setting("autoLeave") then
     s.leaveAt = GetTime() + LEAVE_AFTER
     LA.After(LEAVE_AFTER, leaveAfterMove, s)
   end
@@ -510,7 +516,10 @@ local function removedByHost() return removedAt ~= nil and GetTime() - removedAt
 local function onGroupLeft()
   local s = cur
   if not s then return end
-  if s.phase == "moved" then return finishMoved(s) end
+  if s.phase == "moved" then
+    if landed then landed.leftAt = GetTime() end
+    return finishMoved(s)
+  end
   if s.phase ~= "joined" or s.leaving then return end
   if removedByHost() then
     retry("removed", "Removed by " .. s.host .. " – retrying")
@@ -531,7 +540,7 @@ local function leaveStaleSwap()
   local r = LA.char.swapHost
   if cur or not r then return end
   LA.char.swapHost = nil
-  if time() - r.at < STALE_SWAP and LA.Setting("auto") and LA.UnitFor(r.key) then LA.LeaveGroup("restored") end
+  if time() - r.at < STALE_SWAP and LA.Setting("autoLeave") and LA.UnitFor(r.key) then LA.LeaveGroup("restored") end
 end
 
 function Swap.Init()

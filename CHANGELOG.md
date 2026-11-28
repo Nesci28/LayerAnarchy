@@ -1,5 +1,10 @@
 # Layer Anarchy
 
+## 0.2.5
+
+- **Accept and leave automatically** is now two options: **Accept invites automatically** and **Leave the host's group automatically**. Untick the second to stay in the host's group after a swap and leave it yourself. If you had the old option off, both start off.
+- `/la diag` lists your recent "moved back" swaps: how long you were in the group, when you left, and how soon the game moved you back.
+
 ## 0.2.4
 
 - New option **Host while queued**: tick it to keep hosting while you're queued or listed in the group finder. Off by default, so hosting still pauses then.
