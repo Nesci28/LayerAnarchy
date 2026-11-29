@@ -320,6 +320,9 @@ end
 
 function LA.ExpectGroupLines() groupActAt = GetTime() end
 
+-- the player invites, accepts or leaves on their own: the group lines from now on are theirs to see
+function LA.PlayerGrouped() groupActAt = -math.huge end
+
 function LA.HasLayerWord(text) return text:find(LAYER_WORD) ~= nil end
 
 local function leadsWithLayer(text)
@@ -693,11 +696,18 @@ function LA.CombatLocked()
   return InCombatLockdown() or C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
 end
 
+local leavingOurs = false
+
 function LA.LeaveGroup(why)
   LA.Log("leave", why)
   LA.ExpectGroupLines()
+  leavingOurs = true
   pcall(C_PartyInfo.LeaveParty)
+  leavingOurs = false
 end
+
+hooksecurefunc(C_PartyInfo, "LeaveParty", function() if not leavingOurs then LA.PlayerGrouped() end end)
+hooksecurefunc("AcceptGroup", function() if not LA.Swap.Busy() then LA.PlayerGrouped() end end)
 
 local function partyChanged() partyStale = true end
 

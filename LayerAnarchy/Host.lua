@@ -336,6 +336,8 @@ end
 local function onInviteUnit(name)
   local key = LA.NameKey(name)
   if not key or Host.guests[key] then return end
+  dropped[key] = nil
+  LA.PlayerGrouped()
   local opens = playerInvitesUntil() == nil
   playerInvites[key] = time()
   if opens then Host.Check() end
