@@ -5,7 +5,7 @@ LA.Swap = Swap
 
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
 local JOIN_WAIT, VERDICT_AFTER, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 3, 6, 3
-local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE = 6, 90, 3, 4, 120, 10
+local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR = 6, 90, 3, 4, 120, 10, 600
 local HOUR = 3600
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
@@ -17,8 +17,17 @@ local abandonedAt, removedAt, leftToPlayer
 local function setPhase(s, phase) s.phase, s.phaseAt = phase, GetTime() end
 
 local landed
+local bounced = {}
 
 function Swap.Landed() return landed end
+
+-- a host whose move didn't hold would likely move you onto the same layer again
+function Swap.MovedBack()
+  local key = landed and LA.NameKey(landed.host)
+  if key then bounced[key] = GetTime() end
+end
+
+local function bouncedRecently(key) return bounced[key] ~= nil and GetTime() - bounced[key] < BOUNCE_FOR end
 
 local function leave(s, why)
   s.leaving = true
@@ -438,6 +447,11 @@ local function handled(name, key, friend, sameShard)
       decline(name, "same shard")
       refuse(s, key)
       LA.Each("OnHostFailed", s, "same", name)
+      return true
+    end
+    if bouncedRecently(key) then
+      decline(name, "moved back")
+      refuse(s, key)
       return true
     end
     return take(s, name, key)

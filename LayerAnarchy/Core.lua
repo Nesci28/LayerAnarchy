@@ -58,7 +58,9 @@ end
 local CONFLICT = "Layer addons running together answer the same invites and leave the same groups, undoing each other's swaps."
 local JOINED = { YOU_CHANGED = true, YOU_JOINED = true }
 local LEFT = { YOU_LEFT = true, SUSPENDED = true }
-local REFUSED = { WRONG_PASSWORD = true, BANNED = true }
+-- Forever answers a join it refuses (a ban) with NOT_ALLOWED_IN_CHANNEL, then lists the channel as joined but disabled
+-- until logout: it can't be left, and joining it again sends nothing
+local REFUSED = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true }
 local MAP_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
 local NOTICE_EVENTS = { "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }
 local EMPTY = {}
@@ -422,7 +424,7 @@ function LA.ClearPrefill()
   endPrefill()
 end
 
-local joins, mine, wanted, placed, reloaded = {}, {}, {}, {}
+local joins, mine, wanted, placed, refused, reloaded = {}, {}, {}, {}, {}
 
 LA.On("PLAYER_ENTERING_WORLD", function(_, _, isReloadingUi)
   if reloaded == nil then reloaded = LA.Safe(isReloadingUi) == true end
@@ -431,6 +433,7 @@ end)
 local function claim(name) mine[name:lower()] = name end
 
 function LA.ChannelId(name)
+  if refused[name:lower()] then return nil end
   local id = GetChannelName(name)
   if type(id) == "number" and id > 0 then return id end
 end
@@ -448,11 +451,22 @@ local function hideChannel(name)
   end
 end
 
+local function listedDisabled(name)
+  local list, low = { GetChannelList() }, name:lower()
+  for i = 2, #list, 3 do
+    local listed = LA.Safe(list[i])
+    if type(listed) == "string" and listed:lower() == low then return LA.Safe(list[i + 1]) == true end
+  end
+  return false
+end
+
 local function finishJoin(name, why)
   local job = joins[name]
   if not job then return end
   joins[name] = nil
   job.timer:Cancel()
+  if not why and LA.ChannelId(name) and listedDisabled(name) then why = "NOT_ALLOWED_IN_CHANNEL" end
+  if REFUSED[why] then refused[name:lower()] = why end
   local id = not why and LA.ChannelId(name)
   if not id then
     why = why or "timeout"
@@ -467,6 +481,7 @@ end
 
 local function startJoin(job)
   local name = job.name
+  if refused[name:lower()] then return job.onDone(name, nil, refused[name:lower()]) end
   local id = LA.ChannelId(name)
   if id then
     if mine[name:lower()] then return job.onDone(name, id) end
@@ -962,6 +977,7 @@ local function movedBack(at)
   LA.char.epoch = w.epoch
   LA.Layers.MovedBack(w.epoch)
   noteMoveBack(at)
+  LA.Swap.MovedBack()
   LA.Flash("Moved back – try again")
   return true
 end
@@ -1175,7 +1191,9 @@ local function channelsText()
   local list = {}
   for name, owner in pairs(wanted) do
     local id = LA.ChannelId(name)
-    list[#list + 1] = { id or math.huge, ("%s %s (%s%s)"):format(id or "–", name, owner, mine[name:lower()] and ", ours" or "") }
+    local low = name:lower()
+    local note = refused[low] and ", refused" or mine[low] and ", ours" or ""
+    list[#list + 1] = { id or math.huge, ("%s %s (%s%s)"):format(id or "–", name, owner, note) }
   end
   table.sort(list, function(a, b) return a[1] < b[1] end)
   for i, c in ipairs(list) do list[i] = c[2] end

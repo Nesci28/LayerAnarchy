@@ -17,7 +17,7 @@ local Q_TTL, RELAY_TTL, A_TTL, H_TTL = 15, 6, 6, 10
 local NAME_MAX, PAIR_MAX, TEXT_MAX, VOTES_NEEDED = 48, 20, 255, 2
 local NONCE_MIN, NONCE_MAX = 100000, 999999
 local RESULT = Enum.SendAddonMessageResult
-local REFUSALS = { WRONG_PASSWORD = true, BANNED = true, password = true }
+local REFUSALS = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true, password = true }
 local REASONS = { off = "off", zone = "layer" }
 local UNLOCK_EVENTS = { "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }
 
