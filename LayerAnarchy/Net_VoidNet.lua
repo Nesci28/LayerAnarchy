@@ -7,7 +7,7 @@ local ALPHA, MOD = "bcdfghjkmnpqrstvwxz23456789", 2147483629
 local TAG, SALT, SLOTS, NAME_LEN, PW_LEN = "Vn", 52817, 3, 6, 8
 local CODE_PRIME, SALT_PRIME, PW_PRIME, HASH_MUL = 7919, 97, 104729, 31
 local HORDE, ALLIANCE, NEUTRAL, HOUR = 1, 2, 3, 3600
-local JITTER_MIN, JITTER_MAX, JOIN_DEBOUNCE, REJOIN_AFTER, REJOIN_TRIES = 20, 40, 10, 10, 3
+local JITTER_MIN, JITTER_MAX, JOIN_DEBOUNCE, REJOIN_AFTER, REJOIN_TRIES, REJOIN_GAP = 20, 40, 10, 10, 3, 60
 local ROSTER_FRESH, ROSTER_MAX, ROSTER_WAIT, ROSTER_SETTLE = 300, 300, 8, 2
 local FANOUT, RELAY, KNOWN_FIRST, RELAY_QUEUE_MAX, RANDOM_TRIES = 10, 4, 3, 20, 3
 local HR_WAIT, OK_WAIT, A_WINDOW, ANSWER_GAP, Q_GAP = 12, 30, 60, 60, 60
@@ -231,6 +231,7 @@ local function finishRead(ok)
   local r = reading
   if not r then return end
   reading = nil
+  if not ok then LA.Log(NET.id, "roster unread", chan and chan.name) end
   LA.Off("CHANNEL_ROSTER_UPDATE", onRoster)
   if r.prev and r.prev ~= r.idx and not channelFrameOpen() then pcall(SetSelectedDisplayChannel, r.prev) end
   for _, callback in ipairs(r.callbacks) do LA.Try(NET.id, callback, ok) end
@@ -256,7 +257,9 @@ local function readRoster(callback)
   if not chan or channelFrameOpen() then return fail(callback) end
   local idx, _, active = displayIndex(chan.name)
   if not idx then
-    if joinTries < REJOIN_TRIES and not LA.ChannelId(chan.name) then LA.After(REJOIN_AFTER, join) end
+    local gone = not LA.ChannelId(chan.name)
+    LA.Log(NET.id, gone and "channel gone" or "channel unlisted", chan.name)
+    if gone and joinTries < REJOIN_TRIES then LA.After(REJOIN_AFTER, join) end
     return fail(callback)
   end
   if active == false then
@@ -343,7 +346,8 @@ local function unlocked()
     held = false
     pump()
   end
-  if waiting then join() end
+  local lost = chan and not LA.ChannelId(chan.name) and GetTime() - chan.at >= REJOIN_GAP
+  if waiting or lost then join() end
 end
 
 local function live(st) return st ~= nil and st == cur and st.ask.active end

@@ -4,6 +4,7 @@
 
 - **Accept and leave automatically** is now two options: **Accept invites automatically** and **Leave the host's group automatically**. Untick the second to stay in the host's group after a swap and leave it yourself. If you had the old option off, both start off.
 - Fixed: when the game moved you a few seconds after the swap had left a host's group, the swap kept going and moved you again, sometimes several times, using up your swaps for the hour. That late move now ends the swap.
+- Fixed: when the game dropped VoidNet's channel, VoidNet went quiet until the next hour. It now rejoins after your next fight or zone change.
 - Fixed: right after a swap, a mob still on your screen from the layer you'd left could make the addon think you were back on it ("Layer E was B").
 - Layers are now told apart by the mobs you see. What a host's addon reports still counts toward which hosts are on which layer, but it no longer merges two layers or names the one you land on; after a targeted swap the label shows "?" until a mob confirms it.
 - While hosting, the status line says what's happening: Hosting (inviting Bram), (Bram joined), (moved Bram), or (Bram didn't join / didn't move / is on your layer).

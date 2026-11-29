@@ -457,7 +457,7 @@ local function finishJoin(name, why)
   if not id then
     why = why or "timeout"
     LA.db.channels[name] = nil
-    LA.Log("channel-failed", name, why)
+    LA.Log("channel-failed", name, why, C_ChatInfo.GetNumActiveChannels() .. " channels")
     return job.onDone(name, nil, why)
   end
   claim(name)
@@ -538,6 +538,8 @@ end
 local function onChannelNotice(_, kind, _, _, _, _, _, _, index, base)
   kind, index, base = LA.Safe(kind), LA.Safe(index), LA.Safe(base)
   if not base then return end
+  local low = base:lower()
+  if joins[base] or mine[low] then LA.Log("channel", kind, base) end
   if joins[base] then
     if JOINED[kind] then
       finishJoin(base)
@@ -546,7 +548,6 @@ local function onChannelNotice(_, kind, _, _, _, _, _, _, index, base)
     end
     return
   end
-  local low = base:lower()
   if not mine[low] then return onPlayerChannel(kind, index, low) end
   if LEFT[kind] then mine[low] = nil end
 end
