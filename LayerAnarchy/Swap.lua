@@ -6,7 +6,6 @@ LA.Swap = Swap
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
 local JOIN_WAIT, VERDICT_AFTER, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 3, 6, 3
 local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR, CONFIRM_FOR = 6, 90, 3, 4, 120, 10, 600, 5
-local HOUR = 3600
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
 
@@ -319,31 +318,32 @@ local function blocked()
   return why
 end
 
-local confirmUntil = 0
+local confirmUntil, confirmFor = 0, nil
 
--- where the game won't move you any more, a swap would only pull its host over to you: the first press asks again
-local function confirmed()
-  if GetTime() < confirmUntil or not LA.Limit.CappedUntil(LA.ZoneMapID()) then
+function Swap.Confirming() return GetTime() < confirmUntil end
+
+-- where the game won't move you any more, a swap would only pull its host over to you: the first press asks again,
+-- and only a second press for the same swap goes ahead
+local function confirmed(target)
+  if Swap.Confirming() and confirmFor == target or not LA.Limit.CappedUntil(LA.ZoneMapID()) then
     confirmUntil = 0
     return true
   end
-  confirmUntil = GetTime() + CONFIRM_FOR
+  confirmUntil, confirmFor = GetTime() + CONFIRM_FOR, target
   LA.ClearFlash()
   LA.WakeIn(CONFIRM_FOR)
   LA.Refresh()
   return false
 end
 
-function Swap.Confirming() return GetTime() < confirmUntil end
-
 function LA.SwapClick()
   if LA.disabled then return end
   if cur then return Swap.Stop() end
-  if not blocked() and confirmed() then Swap.Start() end
+  if not blocked() and confirmed(false) then Swap.Start() end
 end
 
 function LA.SwapTo(rec)
-  if LA.disabled or cur or blocked() or not confirmed() then return end
+  if LA.disabled or cur or blocked() or not confirmed(rec) then return end
   startTargeted(rec)
 end
 
@@ -425,9 +425,7 @@ local function verdict(s, join)
   if s.crossShard then
     local zone = LA.ZoneMapID()
     LA.Limit.Refused(s.host, zone)
-    local resetAt = LA.Limit.CappedUntil(zone)
-    return finish("refused", "Refused – host pulled to you",
-      resetAt and ("Capped in " .. LA.ZoneName(zone) .. " · reset in " .. (LA.Countdown(resetAt - time()))))
+    return finish("refused", "Refused – host pulled to you", (LA.Limit.CapText(zone)))
   end
   retry("same", "Same layer – retrying")
 end
@@ -461,10 +459,10 @@ local function take(s, name, key, crossShard)
   return auto
 end
 
-local function handled(name, key, friend, sameShard, crossShard)
+local function handled(name, key, friend, cross)
   local s = cur
   if s and s.phase == "asking" and wanted(s, key, friend) then
-    if sameShard or s.refused[key] then
+    if cross == false or s.refused[key] then
       decline(name, "same shard")
       refuse(s, key)
       LA.Each("OnHostFailed", s, "same", name)
@@ -475,7 +473,7 @@ local function handled(name, key, friend, sameShard, crossShard)
       refuse(s, key)
       return true
     end
-    return take(s, name, key, crossShard)
+    return take(s, name, key, cross == true)
   end
   if friend then
     leftToPlayer = key
@@ -491,9 +489,8 @@ local function onInvite(_, name, _, _, _, _, isCrossShard, _, inviterGUID)
   local key = LA.NameKey(name)
   if not key then return end
   local cross = LA.Safe(isCrossShard)
-  local sameShard = cross == false
-  local ours = handled(name, key, social(inviterGUID), sameShard, cross == true)
-  LA.Layers.Invited(name, sameShard)
+  local ours = handled(name, key, social(inviterGUID), cross)
+  LA.Layers.Invited(name, cross == false)
   if not ours then ring() end
 end
 

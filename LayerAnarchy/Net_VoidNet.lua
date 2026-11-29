@@ -17,7 +17,6 @@ local Q_TTL, RELAY_TTL, A_TTL, H_TTL = 15, 6, 6, 10
 local NAME_MAX, PAIR_MAX, TEXT_MAX, VOTES_NEEDED = 48, 20, 255, 2
 local NONCE_MIN, NONCE_MAX = 100000, 999999
 local RESULT = Enum.SendAddonMessageResult
-local REFUSALS = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true, password = true }
 local REASONS = { off = "off", zone = "layer" }
 local UNLOCK_EVENTS = { "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }
 
@@ -283,7 +282,7 @@ local function setSlot(hour, slot) db.slots[side()] = { hour = hour, slot = slot
 
 local function onJoined(name, id, why)
   if not chan or chan.name ~= name then return end
-  if not id and REFUSALS[why] then return refused(name, why) end
+  if not id and LA.Refusal(why) then return refused(name, why) end
   LA.After(ROSTER_SETTLE, readRoster)
 end
 
@@ -346,7 +345,7 @@ local function unlocked()
     held = false
     pump()
   end
-  local lost = chan and not LA.ChannelId(chan.name) and GetTime() - chan.at >= REJOIN_GAP
+  local lost = chan and not LA.ChannelId(chan.name) and GetTime() - chan.at >= REJOIN_GAP * joinTries
   if waiting or lost then join() end
 end
 

@@ -6,7 +6,6 @@ LA.Layers = Layers
 local LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 local GUIDS_KEPT, GUIDS_SLACK, SETTLE_AFTER, SWEEP_AFTER = 300, 60, 12, 3
 local FORGET_AFTER, TRUST_FOR, SKIP_FOR, READING_FRESH = 7200, 1200, 75, 60
-local MINUTE, HOUR = 60, 3600
 local SHOW = {
   nameplateShowAll = "1", nameplateShowEnemies = "1", nameplateShowFriendlyNPCs = "1", nameplateShowFriendlyPlayers = "0",
 }
@@ -28,12 +27,6 @@ local reach, readings, rows = {}, {}, {}
 local function readingOf(guid)
   local kind, server, zone, npc = guid:match(GUID_FIELDS)
   if KINDS[kind] then return server .. "-" .. zone, npc end
-end
-
-local function span(sec)
-  if sec < MINUTE then return math.floor(sec + 0.5) .. "s" end
-  if sec < HOUR then return math.floor(sec / MINUTE + 0.5) .. "m" end
-  return math.floor(sec / HOUR + 0.5) .. "h"
 end
 
 local function labelOf(rec) return "Layer " .. rec.letter .. (rec.provisional and "?" or "") end
@@ -440,7 +433,7 @@ function Layers.Label()
   local rec = z and z.rec
   if not rec then return NO_LAYER end
   local back = z.store.back
-  return labelOf(rec), back and ("· back after " .. span(back)) or nil
+  return labelOf(rec), back and ("· back after " .. LA.Span(back)) or nil
 end
 
 local function byRecency(a, b)
@@ -460,7 +453,7 @@ function Layers.List()
       rows[n] = row
       local hosts, wait = hostsOn(rec, now)
       row.rec, row.here, row.busy, row.name = rec, rec == z.rec, rec == busy, labelOf(rec)
-      row.when = row.here and "now" or (span(now - rec.leftAt) .. " ago")
+      row.when = row.here and "now" or (LA.Span(now - rec.leftAt) .. " ago")
       row.enabled = not row.here and hosts > 0 and not swapping
       row.state, row.ready = nil, nil
       if row.here then
@@ -498,7 +491,7 @@ function Layers.Report(lines)
       for _, e in pairs(rec.hosts) do hosts[#hosts + 1] = e.name .. " " .. (e.reading or "-") .. (trusted(e, now) and "" or " (old)") end
       table.sort(hosts)
       lines[#lines + 1] = ("  %s: %d mobs · codes %s · %s · hosts %s"):format(labelOf(rec), rec.size,
-        LA.ListText(codes, ", "), rec.leftAt and ("left " .. span(now - rec.leftAt) .. " ago") or "current",
+        LA.ListText(codes, ", "), rec.leftAt and ("left " .. LA.Span(now - rec.leftAt) .. " ago") or "current",
         LA.ListText(hosts, ", "))
     end
   end

@@ -278,7 +278,6 @@ function Host.Pulled()
   for key, g in pairs(Host.guests) do
     if g.joinedAt and now - g.joinedAt <= PULL_WINDOW then
       drop(key, "pulled")
-      LA.Refresh()
       return g.name
     end
   end

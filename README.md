@@ -22,12 +22,12 @@ I wanted one that talks to all of them and stays out of my way, so I made **Laye
 ## Swap limits
 
 - Nothing is blocked. Swap in combat, while dead or right after a fight.
-- The game has its own hourly limit. When it refuses a move, the window tells you and counts down to when you can go again. The count comes from your own swaps, not a number I picked.
+- The game moves you about 10 times in a zone, then refuses and moves the host over to you instead. Layer Anarchy counts your swaps in each zone. Once a zone is used up the window says *Capped in Felwood · reset in ~15m*, and Swap asks for a second press, since another swap there would only pull a host off their layer. Another zone has its own swaps.
 - If you want to cap how many invites you send per hour as a host, there's a slider for it, off by default.
 
 ## The window
 
-- One status line for what's happening right now: *Hosting*, *Asking 23/59 – 1 found*, *Refused – 16 this hour*. The border colour follows it.
+- One status line for what's happening right now: *Hosting (moved Bram)*, *Asking 23/59 – 1 found*, *Refused – host pulled to you*. The border colour follows it.
 - **Bars:** how many players each network has, and how your swaps and hosting have gone, for the last hour or the session.
 - **Cog:** options.
 - **Minimize:** a small HUD.

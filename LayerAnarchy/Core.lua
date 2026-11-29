@@ -21,7 +21,7 @@ local API_CHECKS = {
 
 local TOKEN_MIN, TOKEN_MAX = 100000, 999999
 local MINUTE, HOUR, DAY = 60, 3600, 86400
-local LOG_MAX, LOG_SHOWN, ERRORS_SHOWN, FLASH_FOR, WAKE_SLACK = 400, 100, 10, 10, 0.02
+local LOG_MAX, LOG_SHOWN, RECENT_SHOWN, FLASH_FOR, WAKE_SLACK = 400, 100, 10, 10, 0.02
 local ZONE_CAP, MOVES_MAX, RECORDS_MAX, SECONDS_SHOWN = 10, 200, 50, 60
 local COUNTDOWN_MINUTES = { 5, 10, 15, 30, 45 }
 local BORDER_BEFORE, BORDER_AFTER, TRANSFER_SETTLE, SIGHTINGS_HELD = 10, 2, 2, 3
@@ -60,7 +60,7 @@ local JOINED = { YOU_CHANGED = true, YOU_JOINED = true }
 local LEFT = { YOU_LEFT = true, SUSPENDED = true }
 -- Forever answers a join it refuses (a ban) with NOT_ALLOWED_IN_CHANNEL, then lists the channel as joined but disabled
 -- until logout: it can't be left, and joining it again sends nothing
-local REFUSED = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true }
+local REFUSED = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true, password = true }
 local MAP_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
 local NOTICE_EVENTS = { "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }
 local EMPTY = {}
@@ -459,11 +459,22 @@ local function hideChannel(name)
   end
 end
 
+-- GetChannelList's id, name, disabled triples
+local function channelList()
+  local list, i = { GetChannelList() }, -2
+  return function()
+    i = i + 3
+    if i > #list then return nil end
+    return LA.Safe(list[i]), LA.Safe(list[i + 1]), LA.Safe(list[i + 2])
+  end
+end
+
+function LA.Refusal(why) return REFUSED[why] == true end
+
 local function listedDisabled(name)
-  local list, low = { GetChannelList() }, name:lower()
-  for i = 2, #list, 3 do
-    local listed = LA.Safe(list[i])
-    if type(listed) == "string" and listed:lower() == low then return LA.Safe(list[i + 1]) == true end
+  local low = name:lower()
+  for _, listed, disabled in channelList() do
+    if type(listed) == "string" and listed:lower() == low then return disabled == true end
   end
   return false
 end
@@ -473,9 +484,9 @@ local function finishJoin(name, why)
   if not job then return end
   joins[name] = nil
   job.timer:Cancel()
-  if not why and LA.ChannelId(name) and listedDisabled(name) then why = "NOT_ALLOWED_IN_CHANNEL" end
-  if REFUSED[why] then refused[name:lower()] = why end
   local id = not why and LA.ChannelId(name)
+  if id and listedDisabled(name) then id, why = nil, "NOT_ALLOWED_IN_CHANNEL" end
+  if REFUSED[why] then refused[name:lower()] = why end
   if not id then
     why = why or "timeout"
     LA.db.channels[name] = nil
@@ -523,9 +534,8 @@ function LA.LeaveChannels(owner, keep)
   end
 end
 
-local function placeChannels(...)
-  for i = 1, select("#", ...), 3 do
-    local id, name = LA.Safe((select(i, ...))), LA.Safe((select(i + 1, ...)))
+local function placeChannels()
+  for id, name in channelList() do
     if type(id) == "number" and type(name) == "string" then placed[name:lower()] = id end
   end
 end
@@ -696,17 +706,14 @@ function LA.CombatLocked()
   return InCombatLockdown() or C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
 end
 
-local leavingOurs = false
-
 function LA.LeaveGroup(why)
   LA.Log("leave", why)
-  LA.ExpectGroupLines()
-  leavingOurs = true
   pcall(C_PartyInfo.LeaveParty)
-  leavingOurs = false
+  -- after the call: its hook takes every leave for the player's own
+  LA.ExpectGroupLines()
 end
 
-hooksecurefunc(C_PartyInfo, "LeaveParty", function() if not leavingOurs then LA.PlayerGrouped() end end)
+hooksecurefunc(C_PartyInfo, "LeaveParty", LA.PlayerGrouped)
 hooksecurefunc("AcceptGroup", function() if not LA.Swap.Busy() then LA.PlayerGrouped() end end)
 
 local function partyChanged() partyStale = true end
@@ -775,10 +782,11 @@ local Limit = {}
 LA.Limit = Limit
 
 -- Forever moves you ZONE_CAP times a zone, each zone counted on its own (LayerSwap's logs, build 71139). Its count is
--- taken to run an hour from the zone's first move: nobody has timed when a zone reopens, so the moves, refusals and
--- reopenings are kept with their times for /la diag
-local function keep(list) if #list > RECORDS_MAX then table.remove(list, 1) end end
+-- taken to run an hour from the zone's first move: nobody has timed when a zone reopens, so the moves and refusals, and
+-- when each refused zone took a move again, are kept for /la diag
+local function keep(list, max) if #list > max then table.remove(list, 1) end end
 
+-- the zone's window: its first move, the moves in it (0 once its hour is over) and the zone's last move
 local function window(c, zone, now)
   local start, n, last = nil, 0, nil
   for _, m in ipairs(c.moves) do
@@ -787,106 +795,83 @@ local function window(c, zone, now)
       n, last = n + 1, m.at
     end
   end
-  return start, n, last, start ~= nil and now < start + HOUR
+  if start and now >= start + HOUR then n = 0 end
+  return start, n, last
 end
 
-local function lastRefusal(c, zone)
+-- the zone's last refusal, while no move has come since
+local function pendingRefusal(c, zone, last)
   for i = #c.refusals, 1, -1 do
-    if c.refusals[i].zone == zone then return c.refusals[i] end
+    local r = c.refusals[i]
+    if r.zone == zone then return (not last or r.at > last) and r or nil end
   end
-end
-
-local function spanText(sec)
-  if not sec then return "–" end
-  return sec < MINUTE and ("%ds"):format(math.floor(sec)) or ("%dm"):format(math.floor(sec / MINUTE + 0.5))
 end
 
 function Limit.CappedUntil(zone)
   if not zone then return nil end
   local c, now = LA.char, time()
-  local start, n, last, open = window(c, zone, now)
-  local r = lastRefusal(c, zone)
-  local refused = r ~= nil and (not last or r.at > last)
-  local resetAt
-  if open then
-    resetAt = start + HOUR
-  elseif refused then
-    resetAt = (last and last + HOUR > now) and last + HOUR or r.at + HOUR
-  end
-  if resetAt and resetAt > now and (refused or n >= ZONE_CAP) then return resetAt end
+  local start, n, last = window(c, zone, now)
+  local r = pendingRefusal(c, zone, last)
+  if n > 0 then return (r or n >= ZONE_CAP) and start + HOUR or nil end
+  if not r then return nil end
+  local at = (last and last + HOUR > now) and last + HOUR or r.at + HOUR
+  return at > now and at or nil
 end
 
-function Limit.ZoneMoves(zone)
-  local _, n, _, open = window(LA.char, zone, time())
-  return open and n or 0
+function Limit.CapText(zone)
+  local resetAt = Limit.CappedUntil(zone)
+  if not resetAt then return nil end
+  local text, nextIn = LA.Countdown(resetAt - time())
+  return "Capped in " .. LA.ZoneName(zone) .. " · reset in " .. text, nextIn
 end
+
+function Limit.ZoneMoves(zone) return (select(2, window(LA.char, zone, time()))) end
 
 function Limit.Moved(zone)
   local c, now = LA.char, time()
-  local start, _, last = window(c, zone, now)
-  local r = lastRefusal(c, zone)
-  if r and (not last or r.at > last) then
-    c.reopens[#c.reopens + 1] = { at = now, zone = zone, into = start and now - start, sinceLast = last and now - last, sinceRefused = now - r.at }
-    keep(c.reopens)
-    LA.Log("limit", "reopened", zone, spanText(now - r.at), "after the refusal")
+  local r = pendingRefusal(c, zone, (select(3, window(c, zone, now))))
+  if r then
+    r.reopenedAt = now
+    LA.Log("limit", "reopened", zone, LA.Span(now - r.at), "after the refusal")
   end
   c.moves[#c.moves + 1] = { at = now, zone = zone }
-  if #c.moves > MOVES_MAX then table.remove(c.moves, 1) end
+  keep(c.moves, MOVES_MAX)
   local from, n = window(c, zone, now)
-  LA.Log("limit", "move", n, zone, spanText(now - from), "into the window")
-end
-
-function Limit.Bounced(zone)
-  local c = LA.char
-  c.bounces[#c.bounces + 1] = { at = time(), zone = zone }
-  keep(c.bounces)
+  LA.Log("limit", "move", n, zone, LA.Span(now - from), "into the window")
 end
 
 function Limit.Refused(host, zone)
   local c, now = LA.char, time()
-  local start, n, last, open = window(c, zone, now)
-  if not open then n = 0 end
-  c.refusals[#c.refusals + 1] = { at = now, zone = zone, host = host, moves = n, into = open and now - start or nil, sinceLast = last and now - last }
-  keep(c.refusals)
-  LA.Log("limit", "refused", host, zone, n, "moves", spanText(open and now - start or nil), "into the window")
-end
-
-local function since(list, zone, from)
-  local n = 0
-  for _, e in ipairs(list) do
-    if e.zone == zone and e.at >= from then n = n + 1 end
-  end
-  return n
+  local start, n, last = window(c, zone, now)
+  local r = { at = now, zone = zone, host = host, moves = n, into = n > 0 and now - start or nil, sinceLast = last and now - last }
+  c.refusals[#c.refusals + 1] = r
+  keep(c.refusals, RECORDS_MAX)
+  LA.Log("limit", "refused", host, zone, n, "moves", LA.Span(r.into), "into the window")
 end
 
 function Limit.Report(lines)
   local c, now = LA.char, time()
   lines[#lines + 1] = "Swap limit, " .. ZONE_CAP .. " moves a zone, each zone for about an hour from its first move:"
-  local seen, any = {}, false
+  local seen = {}
   for i = #c.moves, 1, -1 do
     local m = c.moves[i]
     if now - m.at > 2 * HOUR then break end
     if m.zone and not seen[m.zone] then
-      seen[m.zone], any = true, true
-      local start, n, _, open = window(c, m.zone, now)
+      seen[m.zone] = true
+      local start, n = window(c, m.zone, now)
       local resetAt = Limit.CappedUntil(m.zone)
-      lines[#lines + 1] = ("  %s (%d): %s · %d moved back · %s"):format(LA.ZoneName(m.zone), m.zone,
-        open and (n .. " moves since " .. date("%H:%M:%S", start)) or "window closed", since(c.bounces, m.zone, start or now),
+      lines[#lines + 1] = ("  %s (%d): %s · %s"):format(LA.ZoneName(m.zone), m.zone,
+        n > 0 and (n .. " moves since " .. date("%H:%M:%S", start)) or "window closed",
         resetAt and ("capped, reset about " .. date("%H:%M", resetAt)) or "open")
     end
   end
-  if not any then lines[#lines + 1] = "  no swaps in the last two hours" end
+  if not next(seen) then lines[#lines + 1] = "  no swaps in the last two hours" end
   lines[#lines + 1] = "Refused (host pulled to you):" .. (#c.refusals > 0 and "" or " none")
-  for i = math.max(1, #c.refusals - ERRORS_SHOWN + 1), #c.refusals do
+  for i = math.max(1, #c.refusals - RECENT_SHOWN + 1), #c.refusals do
     local r = c.refusals[i]
-    lines[#lines + 1] = ("  %s %s · %s · after %d moves · %s into the window · %s after the last move"):format(date("%H:%M:%S", r.at),
-      tostring(r.host), LA.ZoneName(r.zone), r.moves, spanText(r.into), spanText(r.sinceLast))
-  end
-  lines[#lines + 1] = "Reopened after a refusal:" .. (#c.reopens > 0 and "" or " none")
-  for i = math.max(1, #c.reopens - ERRORS_SHOWN + 1), #c.reopens do
-    local r = c.reopens[i]
-    lines[#lines + 1] = ("  %s %s · %s into the window · %s after the last move · %s after the refusal"):format(date("%H:%M:%S", r.at),
-      LA.ZoneName(r.zone), spanText(r.into), spanText(r.sinceLast), spanText(r.sinceRefused))
+    lines[#lines + 1] = ("  %s %s · %s · after %d moves · %s into the window · %s after the last move · %s"):format(
+      date("%H:%M:%S", r.at), tostring(r.host), LA.ZoneName(r.zone), r.moves, LA.Span(r.into), LA.Span(r.sinceLast),
+      r.reopenedAt and ("took a move " .. LA.Span(r.reopenedAt - r.at) .. " later") or "no move since")
   end
 end
 
@@ -943,8 +928,16 @@ function LA.ClearFlash() flash.untilAt = 0 end
 local function confirmRefresh() C_PlayerInteractionManager.ShardTransferConfirm() end
 
 local REFRESH_NOTICE = { text = "", tone = "warn", buttons = { { text = "Refresh now", onClick = confirmRefresh } } }
+local CONFIRM_NOTICE = { text = "May pull the host here – press again", tone = "warn" }
 
 function LA.Seconds(sec) return sec and ("%.1fs"):format(sec) or "–" end
+
+function LA.Span(sec)
+  if not sec then return "–" end
+  if sec < MINUTE then return math.floor(sec + 0.5) .. "s" end
+  if sec < HOUR then return math.floor(sec / MINUTE + 0.5) .. "m" end
+  return math.floor(sec / HOUR + 0.5) .. "h"
+end
 
 function LA.ListText(list, sep) return #list > 0 and table.concat(list, sep) or "none" end
 
@@ -975,16 +968,14 @@ local function idleView(v, now)
   end
   refreshAt = nil
   LA.Host.View(v)
-  local zone = LA.ZoneMapID()
-  local resetAt = LA.Limit.CappedUntil(zone)
-  if resetAt and not v.notice then
+  local capped, nextIn = LA.Limit.CapText(LA.ZoneMapID())
+  if capped and not v.notice then
     v.swapWarn = true
     if LA.Swap.Confirming() then
-      v.notice, v.swapText = { text = "May pull the host here – press again", tone = "warn" }, "Swap anyway"
+      v.notice, v.swapText = CONFIRM_NOTICE, "Swap anyway"
       return
     end
-    local text, nextIn = LA.Countdown(resetAt - time())
-    v.notice = { text = "Capped in " .. LA.ZoneName(zone) .. " · reset in " .. text, tone = "warn" }
+    v.notice = { text = capped, tone = "warn" }
     LA.WakeIn(nextIn)
   end
 end
@@ -1050,7 +1041,7 @@ local function noteMoveBack(at)
   }
   local backs = LA.db.backs
   backs[#backs + 1] = back
-  if #backs > BACKS_KEPT then table.remove(backs, 1) end
+  keep(backs, BACKS_KEPT)
   LA.Log("moved", "moved back", (LA.Layers.Label()), back.host, back.grouped, back.stayed, back.after, back.phase)
 end
 
@@ -1062,7 +1053,6 @@ local function movedBack(at)
   LA.Layers.MovedBack(w.epoch)
   noteMoveBack(at)
   LA.Swap.MovedBack()
-  LA.Limit.Bounced(LA.ZoneMapID())
   LA.Flash("Moved back – try again")
   return true
 end
@@ -1070,8 +1060,7 @@ end
 local function judgeTransfer(at, wasRefresh)
   if not wasRefresh and (crossedBorder(at) or movedBack(at)) then return end
   local guest = not wasRefresh and LA.Host.Pulled()
-  if guest then LA.Log("host", "pulled by", guest) end
-  LA.Moved(wasRefresh and "world refresh" or guest and "pulled" or "transfer")
+  LA.Moved(wasRefresh and "world refresh" or guest and ("pulled by " .. guest) or "transfer")
 end
 
 local function onTransfer()
@@ -1111,7 +1100,7 @@ end
 local function openChannels() LA.Each("OnChannels") end
 
 local function watchChat()
-  placeChannels(GetChannelList())
+  placeChannels()
   notFoundPattern = linePattern(ERR_CHAT_PLAYER_NOT_FOUND_S)
   buildGroupLines()
   ChatFrameUtil.AddMessageEventFilter("CHAT_MSG_SYSTEM", hideSystemLine)
@@ -1175,7 +1164,6 @@ local MIGRATE = {
   function(db)
     if db.settings.auto == false then db.settings.autoLeave = false end
   end,
-  -- the limit was counted per character and "learned" from swaps that were never refused: start the counts per zone
   function(db)
     for _, c in pairs(db.chars) do c.moves, c.learned, c.hold, c.lockouts = nil, nil, nil, nil end
   end,
@@ -1206,7 +1194,7 @@ local function charRecord(guid, name)
   local c = chars[guid] or (name and chars[name]) or { epoch = 0 }
   chars[guid] = c
   if name then chars[name] = nil end
-  c.moves, c.bounces, c.refusals, c.reopens = c.moves or {}, c.bounces or {}, c.refusals or {}, c.reopens or {}
+  c.moves, c.refusals = c.moves or {}, c.refusals or {}
   return c
 end
 
@@ -1331,7 +1319,7 @@ local function diagLines()
   LA.Layers.Report(lines)
   local errors = logLines(LOG_MAX, isError)
   appendAll(lines, { "", "Missing APIs: " .. missingApis(), "Errors:" .. (#errors > 0 and "" or " none") })
-  for i = math.max(1, #errors - ERRORS_SHOWN + 1), #errors do lines[#lines + 1] = "  " .. errors[i] end
+  for i = math.max(1, #errors - RECENT_SHOWN + 1), #errors do lines[#lines + 1] = "  " .. errors[i] end
   appendAll(lines, { "", ("Log (last %d):"):format(LOG_SHOWN) })
   appendAll(lines, logLines(LOG_SHOWN))
   return lines

@@ -3,7 +3,7 @@
 ## 0.2.5
 
 - **Accept and leave automatically** is now two options: **Accept invites automatically** and **Leave the host's group automatically**. Untick the second to stay in the host's group after a swap and leave it yourself. If you had the old option off, both start off.
-- Fixed: when the game moved you a few seconds after the swap had left a host's group, the swap kept going and moved you again, sometimes several times, using up your swaps for the hour. That late move now ends the swap.
+- Fixed: when the game moved you a few seconds after the swap had left a host's group, the swap kept going and moved you again, sometimes several times, using up your swaps. That late move now ends the swap.
 - Fixed: when the game dropped VoidNet's channel, VoidNet went quiet until the next hour. It now rejoins after your next fight or zone change.
 - Fixed: when the game refused a channel (it answers "not permitted" and greys the channel out until you log out), Layer Anarchy treated it as joined and heard nothing on it. VoidNet now moves to its backup channel, as VoidLayer does; AutoLayer's refused channels show as refused in `/la diag` and are tried again at your next login.
 - A host whose move didn't hold (you were moved back) isn't taken again for 10 minutes.

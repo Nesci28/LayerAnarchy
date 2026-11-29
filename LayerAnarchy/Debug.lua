@@ -7,7 +7,7 @@ local STATE_EVERY = 2.5
 local LABEL, MOVED_LABEL, NEW_LABEL, BACK = "Layer C", "Layer H", "Layer F?", "· back after 4m"
 local HOST, GUEST = "Bram Holloway", "Ines Calder"
 local ASK, SEARCH = { text = "Ask AutoLayer" }, { text = "Search more" }
-local RESET_NOTICE = { text = "Reset in ~45m", tone = "warn" }
+local CAPPED_NOTICE = { text = "Capped in Felwood · reset in ~45m", tone = "warn" }
 local REFRESH_NOTICE = { text = "", tone = "warn", buttons = { { text = "Refresh now" } } }
 local ASK_NOTICE = { text = "", tone = "swap", buttons = { ASK } }
 local SEARCH_NOTICE = { text = "", tone = "swap", buttons = { SEARCH } }
@@ -60,15 +60,17 @@ local STATES = {
   failed("Skipped by 2 – ready in 0:41"),
   failed("No Layer D host answered"),
   { status = "Layer F was C" },
-  failed("Refused – 16 this hour", nil, RESET_NOTICE),
+  failed("Refused – host pulled to you", nil, CAPPED_NOTICE),
+  { status = "Hosting", notice = CAPPED_NOTICE, swapWarn = true },
+  { status = "Hosting", notice = { text = "May pull the host here – press again", tone = "warn" }, swapText = "Swap anyway", swapWarn = true },
   failed("In a group"),
   failed("In an instance"),
-  waiting("Reset in ~45m"),
   waiting("Refresh in 0:47", "fail", REFRESH_NOTICE),
   { status = "Hosting (inviting " .. GUEST .. ")" },
   { status = "Hosting (" .. GUEST .. " joined)" },
   { status = "Hosting (moved " .. GUEST .. ")" },
   { status = "Hosting (" .. GUEST .. " didn't join)" },
+  { status = "Hosting (" .. GUEST .. " pulled you)" },
   { status = "Off – AutoLayer loaded", tone = "off", swapEnabled = false, notice = { text = "", tone = "warn", buttons = { {
     text = "Disable AutoLayer", tip = "Layer addons running together answer the same invites and leave the same groups, undoing each other's swaps.",
   } } } },
