@@ -5,7 +5,7 @@ LA.Swap = Swap
 
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
 local JOIN_WAIT, VERDICT_AFTER, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 3, 6, 3
-local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR = 6, 90, 3, 4, 120, 10, 600
+local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR, CONFIRM_FOR = 6, 90, 3, 4, 120, 10, 600, 5
 local HOUR = 3600
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
@@ -319,14 +319,31 @@ local function blocked()
   return why
 end
 
+local confirmUntil = 0
+
+-- where the game won't move you any more, a swap would only pull its host over to you: the first press asks again
+local function confirmed()
+  if GetTime() < confirmUntil or not LA.Limit.CappedUntil(LA.ZoneMapID()) then
+    confirmUntil = 0
+    return true
+  end
+  confirmUntil = GetTime() + CONFIRM_FOR
+  LA.ClearFlash()
+  LA.WakeIn(CONFIRM_FOR)
+  LA.Refresh()
+  return false
+end
+
+function Swap.Confirming() return GetTime() < confirmUntil end
+
 function LA.SwapClick()
   if LA.disabled then return end
   if cur then return Swap.Stop() end
-  if not blocked() then Swap.Start() end
+  if not blocked() and confirmed() then Swap.Start() end
 end
 
 function LA.SwapTo(rec)
-  if LA.disabled or cur or blocked() then return end
+  if LA.disabled or cur or blocked() or not confirmed() then return end
   startTargeted(rec)
 end
 

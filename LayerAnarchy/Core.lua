@@ -968,8 +968,13 @@ local function idleView(v, now)
   local zone = LA.ZoneMapID()
   local resetAt = LA.Limit.CappedUntil(zone)
   if resetAt and not v.notice then
+    v.swapWarn = true
+    if LA.Swap.Confirming() then
+      v.notice, v.swapText = { text = "May pull the host here – press again", tone = "warn" }, "Swap anyway"
+      return
+    end
     local text, nextIn = LA.Countdown(resetAt - time())
-    v.notice, v.swapWarn = { text = "Capped in " .. LA.ZoneName(zone) .. " · reset in " .. text, tone = "warn" }, true
+    v.notice = { text = "Capped in " .. LA.ZoneName(zone) .. " · reset in " .. text, tone = "warn" }
     LA.WakeIn(nextIn)
   end
 end
