@@ -7,6 +7,7 @@ local RECENT, INVITE_WAIT, SAME_WAIT, MOVE_WAIT, RELEASE_AFTER, BACKOFF, LINES_F
 local LIMIT_WINDOW, GROUP_MAX, OUTCOME_FOR, PULL_WINDOW = 3600, 5, 5, 20
 local OUTCOMES = {
   moved = "Hosting (moved %s)", stuck = "Hosting (%s didn't move)", same = "Hosting (%s on your layer)", noshow = "Hosting (%s didn't join)",
+  pulled = "Hosting (%s pulled you)",
 }
 local TAXI_RECHECKS = { 1, 3 }
 local SHARDING = Enum.PhaseReason.Sharding
@@ -272,10 +273,14 @@ local function newestGuest()
 end
 
 -- a capped guest can't be moved, so the game moves the host onto the guest's layer instead
-function Host.JustJoined()
+function Host.Pulled()
   local now = time()
-  for _, g in pairs(Host.guests) do
-    if g.joinedAt and now - g.joinedAt <= PULL_WINDOW then return g.name end
+  for key, g in pairs(Host.guests) do
+    if g.joinedAt and now - g.joinedAt <= PULL_WINDOW then
+      drop(key, "pulled")
+      LA.Refresh()
+      return g.name
+    end
   end
 end
 

@@ -1059,7 +1059,7 @@ end
 
 local function judgeTransfer(at, wasRefresh)
   if not wasRefresh and (crossedBorder(at) or movedBack(at)) then return end
-  local guest = not wasRefresh and LA.Host.JustJoined()
+  local guest = not wasRefresh and LA.Host.Pulled()
   if guest then LA.Log("host", "pulled by", guest) end
   LA.Moved(wasRefresh and "world refresh" or guest and "pulled" or "transfer")
 end
@@ -1248,8 +1248,8 @@ local function isError(line) return line:match("^%S+ error ") ~= nil end
 
 local function tallies(prefix)
   local t = LA.db.tallies
-  return string.format("moved %d, stuck %d, same %d, no-show %d", t[prefix .. "moved"] or 0, t[prefix .. "stuck"] or 0,
-    t[prefix .. "same"] or 0, t[prefix .. "noshow"] or 0)
+  return string.format("moved %d, stuck %d, same %d, no-show %d, pulled you %d", t[prefix .. "moved"] or 0, t[prefix .. "stuck"] or 0,
+    t[prefix .. "same"] or 0, t[prefix .. "noshow"] or 0, t[prefix .. "pulled"] or 0)
 end
 
 -- every setting, named as the options name it; the report stands even when the options never got built
