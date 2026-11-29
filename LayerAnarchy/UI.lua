@@ -61,15 +61,20 @@ local GLYPH = { neutral = C.gold, swap = C.green, fail = C.amber, host = C.gold 
 local NOTE_EDGE = { warn = BORDER.fail, fail = BORDER.fail, swap = BORDER.swap, host = BORDER.host }
 
 local OPTIONS = {
-  { "Host for others", "help" },
-  { "Host while flying", "hostWhileFlying" },
-  { "Host while queued", "hostWhileQueued" },
-  { "Accept invites automatically", "auto" },
-  { "Leave the host's group automatically", "autoLeave" },
-  { "Sound when moved", "sound" },
-  { "Ask AutoLayer hosts too", "askAutoLayer" },
-  { "Lock position", "locked" },
-  { "Minimap button", "minimap" },
+  { "Host for others", "help", "Invite players who ask to swap to your layer through the layer networks. Hosting pauses "
+    .. "in instances, during your own swap and while you're in a group." },
+  { "Host while flying", "hostWhileFlying", "Keep hosting on a flight path. Off: hosting pauses until you land." },
+  { "Host while queued", "hostWhileQueued", "Keep hosting while you're queued or listed in the group finder or for a "
+    .. "battleground. A guest joining your group can drop you from the queue." },
+  { "Accept invites automatically", "auto", "During a swap, accept the host's invite for you. Off: the game's invite "
+    .. "popup appears and you accept it yourself." },
+  { "Leave the host's group automatically", "autoLeave", "Leave the host's group 3 seconds after you're moved. Off: you "
+    .. "stay in the group until you press Leave." },
+  { "Sound when moved", "sound", "Play the ready-check sound whenever you move to another layer." },
+  { "Ask AutoLayer hosts too", "askAutoLayer", "If no one has invited you after 12 seconds, offer an Ask AutoLayer "
+    .. "button. It fills in AutoLayer's request in chat for you to send, since the game doesn't let addons send chat." },
+  { "Lock position", "locked", "Keep the box where it is when you drag it." },
+  { "Minimap button", "minimap", "Show a minimap button that shows or hides the box." },
 }
 local NETWORKS = { { "layerswap", "LayerSwap" }, { "voidnet", "VoidNet" }, { "autolayer", "AutoLayer" }, { "flh", "Layer Hop" } }
 local COLUMNS = { "Seen", "Talking", "Hosts" }
@@ -385,7 +390,7 @@ local function label(r, font, size, c, text)
   setText(fs, text)
 end
 
-local function optionRow(list, i, text, key)
+local function optionRow(list, i, text, key, tip)
   local r = row(list, (i - 1) * OPT_H, OPT_H, "Button")
   solid(r, "HIGHLIGHT", C.hover):SetAllPoints()
   label(r, FONT, SIZE.option, C.text, text)
@@ -395,8 +400,10 @@ local function optionRow(list, i, text, key)
   skin(pill, C.btn, C.btnEdge)
   pill.label = fontString(pill, FONT, SIZE.option, C.grey)
   pill.label:SetPoint("CENTER")
-  r.key, r.pill = key, pill
+  r.key, r.pill, r.tip = key, pill, tip
   r:SetScript("OnClick", function(self) LA.ToggleSetting(self.key) end)
+  r:SetScript("OnEnter", showTip)
+  r:SetScript("OnLeave", hideTip)
   rows[i] = r
   UI.Settings[#UI.Settings + 1] = { key, text }
 end
@@ -497,16 +504,20 @@ local function buildOptions()
   local d = drawer("LayerAnarchyOptions", "Options", drawerHidden)
   drawers.options = d
   local list = d.body
-  for i, o in ipairs(OPTIONS) do optionRow(list, i, o[1], o[2]) end
+  for i, o in ipairs(OPTIONS) do optionRow(list, i, o[1], o[2], o[3]) end
   sliderRow(list, #OPTIONS + 1, "Invites per hour", "invitesPerHour", 0, MAX_INVITES, 1, invitesText,
-    "As host. Players report silences for invite spam; threshold unknown.")
-  sliderRow(list, #OPTIONS + 2, "Scale", "scale", SCALE_MIN, SCALE_MAX, SCALE_STEP, scaleText)
+    "The most invites you send as a host each hour; ∞ means no limit. Players report being silenced for invite spam, "
+      .. "but the threshold is unknown.")
+  sliderRow(list, #OPTIONS + 2, "Scale", "scale", SCALE_MIN, SCALE_MAX, SCALE_STEP, scaleText, "The size of the box and its panels.")
   local y = (#OPTIONS + 2) * OPT_H + REPORT.BUTTON_GAP
   local diag = button(list, ANCHORED_W, ROW)
   diag:SetPoint("TOPLEFT", 0, -y)
   diag:SetPoint("TOPRIGHT", 0, -y)
   setText(diag.label, "Diagnostics")
+  diag.tip = "A report of your settings, networks, swaps, layers and recent log, ready to copy into a bug report."
   diag:SetScript("OnClick", LA.ShowDiag)
+  diag:SetScript("OnEnter", showTip)
+  diag:SetScript("OnLeave", hideTip)
   fitDrawer(d, y + ROW)
   d.sync = syncOptions
 end
