@@ -55,10 +55,10 @@ local C = {
   gold = rgb("e8cc6a"), green = rgb("5fd88a"), amber = rgb("f0a64a"), grey = rgb("9a9a9a"), soft = rgb("b9b9b4"),
   shadow = { 0, 0, 0, 0.8 }, goldHot = rgb("ffe38a"), rule = rgb("2b2c31"), busy = rgb("5fd88a", 0.08), well = rgb("141518"),
 }
-local TONE = { idle = C.soft, swap = C.green, fail = C.amber, host = C.gold, off = C.dim, warn = C.amber }
-local BORDER = { neutral = rgb("4a4c52"), swap = rgb("3fbf6a"), fail = rgb("e0912e"), host = rgb("d8b84a") }
-local GLYPH = { neutral = C.gold, swap = C.green, fail = C.amber, host = C.gold }
-local NOTE_EDGE = { warn = BORDER.fail, fail = BORDER.fail, swap = BORDER.swap, host = BORDER.host }
+local TONE = { idle = C.soft, swap = C.green, fail = C.amber, off = C.dim, warn = C.amber }
+local BORDER = { neutral = rgb("4a4c52"), swap = rgb("3fbf6a"), fail = rgb("e0912e") }
+local GLYPH = { neutral = C.gold, swap = C.green, fail = C.amber }
+local NOTE_EDGE = { warn = BORDER.fail, fail = BORDER.fail, swap = BORDER.swap }
 
 local OPTIONS = {
   { "Host for others", "help", "Invite players who ask to swap to your layer through the layer networks. Hosting pauses "

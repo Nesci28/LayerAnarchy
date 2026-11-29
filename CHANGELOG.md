@@ -6,6 +6,7 @@
 - Fixed: when the game moved you a few seconds after the swap had left a host's group, the swap kept going and moved you again, sometimes several times, using up your swaps for the hour. That late move now ends the swap.
 - Fixed: right after a swap, a mob still on your screen from the layer you'd left could make the addon think you were back on it ("Layer E was B").
 - Layers are now told apart by the mobs you see. What a host's addon reports still counts toward which hosts are on which layer, but it no longer merges two layers or names the one you land on; after a targeted swap the label shows "?" until a mob confirms it.
+- While hosting, the status line says what's happening: Hosting (inviting Bram), (Bram joined), (moved Bram), or (Bram didn't join / didn't move / is on your layer).
 - Every option explains itself when you hover it.
 - **Diagnostics** at the bottom of the options (or `/la diag`) opens a window with a full report, already selected: press Ctrl+C and paste it into a bug report. It covers your changed settings, the networks, your swaps, recent "moved back" swaps with their timing, the layers in your zone with the codes their mobs carry and their hosts, errors and the last 100 log lines. The log starts fresh with each new version, so old errors don't show up.
 

@@ -4,7 +4,8 @@ local Host = { guests = {}, sent = {} }
 LA.Host = Host
 
 local RECENT, INVITE_WAIT, SAME_WAIT, MOVE_WAIT, RELEASE_AFTER, BACKOFF, LINES_FOR = 60, 60, 10, 60, 30, 300, 150
-local LIMIT_WINDOW, GROUP_MAX = 3600, 5
+local LIMIT_WINDOW, GROUP_MAX, OUTCOME_FOR = 3600, 5, 5
+local OUTCOMES = { moved = "moved %s", stuck = "%s didn't move", same = "%s on your layer", noshow = "%s didn't join" }
 local TAXI_RECHECKS = { 1, 3 }
 local SHARDING = Enum.PhaseReason.Sharding
 local NO_SHOW = { ERR_DECLINE_GROUP_S = true, ERR_ALREADY_IN_GROUP_S = true, ERR_BAD_PLAYER_NAME_S = true }
@@ -12,6 +13,7 @@ local NO_SHOW = { ERR_DECLINE_GROUP_S = true, ERR_ALREADY_IN_GROUP_S = true, ERR
 local wakeTimer, wakeDue, releaseRequestedAt
 local playerInvites = {}
 local dropped, droppedAt = {}, -math.huge
+local outcome
 
 function Host.Recent(sec)
   local sent, now, n = Host.sent, time(), 0
@@ -155,8 +157,10 @@ local function notify(g, method) LA.Call(LA.Net(g.net), method, g.name) end
 
 local function tallyKey(g, event) return (g.flying and "fly." or "host.") .. event end
 
-local function settle(key, outcome)
-  local tally = tallyKey(Host.guests[key], outcome)
+local function settle(key, result)
+  local g = Host.guests[key]
+  local tally = tallyKey(g, result)
+  outcome = { name = g.name, result = result, at = GetTime() }
   LA.Tally(tally)
   LA.Stats.Note(tally)
   LA.Gate(blindKind(), key, 0)
@@ -257,24 +261,36 @@ function Host.Invite(name, netId)
   return true
 end
 
+local function newestGuest()
+  local newest
+  for _, g in pairs(Host.guests) do
+    if not g.movedAt and (not newest or g.invitedAt > newest.invitedAt) then newest = g end
+  end
+  return newest
+end
+
 function Host.View(v)
   local why, liftsAt = blocked()
   if why == "off" then
     v.status, v.tone = "Host off", "off"
     return
   end
-  for _, g in pairs(Host.guests) do
-    if not g.movedAt then
-      v.status, v.tone, v.border = "Inviting " .. g.name, "host", "host"
-      return
-    end
+  local g = newestGuest()
+  if g then
+    v.status = "Hosting (" .. (g.joinedAt and (g.name .. " joined") or ("inviting " .. g.name)) .. ")"
+    return
   end
-  if liftsAt then LA.WakeIn(liftsAt - time()) end
   if why then
+    if liftsAt then LA.WakeIn(liftsAt - time()) end
     v.status, v.tone = "Paused (" .. why .. ")", "warn"
-  else
-    v.status = "Hosting"
+    return
   end
+  local left = outcome and outcome.at + OUTCOME_FOR - GetTime()
+  if left and left > 0 then
+    v.status = "Hosting (" .. OUTCOMES[outcome.result]:format(outcome.name) .. ")"
+    return LA.WakeIn(left)
+  end
+  v.status = "Hosting"
 end
 
 local function onRoster() if next(Host.guests) then Host.Check() else LA.Refresh() end end
