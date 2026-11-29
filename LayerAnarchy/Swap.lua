@@ -501,7 +501,7 @@ local function onTransfer()
   LA.Limit.Moved()
   s.epochBefore = LA.LayerEpoch()
   LA.Moved("swap")
-  LA.Layers.Landed(s.host, s.target and s.target.record)
+  LA.Layers.Landed(s.host)
   LA.WatchMoveBack(s.epochBefore, LEAVE_AFTER + MOVED_BACK_WATCH + SETTLE_MARGIN)
   landed = { host = s.host, joinedAt = s.joinedAt, movedAt = GetTime(), phase = s.hostPhase }
   if LA.Setting("autoLeave") then
@@ -517,7 +517,7 @@ local function movedLate(s)
   LA.Each("StopAsk", s)
   LA.Limit.Moved()
   LA.Moved("late")
-  LA.Layers.Landed(s.host, s.target and s.target.record)
+  LA.Layers.Landed(s.host)
   finish("moved")
 end
 
