@@ -4,7 +4,7 @@ local Host = { guests = {}, sent = {} }
 LA.Host = Host
 
 local RECENT, INVITE_WAIT, SAME_WAIT, MOVE_WAIT, RELEASE_AFTER, BACKOFF, LINES_FOR = 60, 60, 10, 60, 30, 300, 150
-local LIMIT_WINDOW, GROUP_MAX, OUTCOME_FOR = 3600, 5, 5
+local LIMIT_WINDOW, GROUP_MAX, OUTCOME_FOR, PULL_WINDOW = 3600, 5, 5, 20
 local OUTCOMES = {
   moved = "Hosting (moved %s)", stuck = "Hosting (%s didn't move)", same = "Hosting (%s on your layer)", noshow = "Hosting (%s didn't join)",
 }
@@ -269,6 +269,14 @@ local function newestGuest()
     if not g.movedAt and (not newest or g.invitedAt > newest.invitedAt) then newest = g end
   end
   return newest
+end
+
+-- a capped guest can't be moved, so the game moves the host onto the guest's layer instead
+function Host.JustJoined()
+  local now = time()
+  for _, g in pairs(Host.guests) do
+    if g.joinedAt and now - g.joinedAt <= PULL_WINDOW then return g.name end
+  end
 end
 
 function Host.View(v)

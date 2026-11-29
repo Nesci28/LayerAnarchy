@@ -78,14 +78,14 @@ local FAKE = {
   hour = {
     nets = { layerswap = { 12, 12, 3 }, voidnet = { 58, 9, 2 }, autolayer = { 34, 18 }, flh = { 0, 0, 0 } },
     view = {
-      swaps = 4, avg = 2.8, best = 1.9, thisHour = 9, limit = 16, taken = 5, same = 1, late = 0,
+      swaps = 4, avg = 2.8, best = 1.9, thisHour = 9, taken = 5, same = 1, late = 0,
       ground = { asked = 12, invited = 7, moved = 5, failed = 2 }, flying = { invited = 3, moved = 3, failed = 0 },
     },
   },
   session = {
     nets = { layerswap = { 27, 27, 6 }, voidnet = { 58, 31, 5 }, autolayer = { 34, 26 }, flh = { 1, 1, 0 } },
     view = {
-      swaps = 11, avg = 3.4, best = 1.6, thisHour = 9, limit = 16, taken = 13, same = 2, late = 1,
+      swaps = 11, avg = 3.4, best = 1.6, thisHour = 9, taken = 13, same = 2, late = 1,
       ground = { asked = 41, invited = 23, moved = 18, failed = 4 }, flying = { invited = 9, moved = 7, failed = 1 },
     },
   },

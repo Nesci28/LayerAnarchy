@@ -7,11 +7,12 @@
 - Fixed: when the game dropped VoidNet's channel, VoidNet went quiet until the next hour. It now rejoins after your next fight or zone change.
 - Fixed: when the game refused a channel (it answers "not permitted" and greys the channel out until you log out), Layer Anarchy treated it as joined and heard nothing on it. VoidNet now moves to its backup channel, as VoidLayer does; AutoLayer's refused channels show as refused in `/la diag` and are tried again at your next login.
 - A host whose move didn't hold (you were moved back) isn't taken again for 10 minutes.
+- The swap limit is counted per zone, as LayerSwap measured it: the game moves you 10 times in a zone, then refuses by moving the host onto your layer instead. Once a zone is used up the box says **Capped in Felwood · reset in ~15m**; another zone still has its own swaps. A host who was already on your layer no longer reads as a refusal, and the old "Refused – n this hour" guesses are gone.
 - Fixed: right after a swap, a mob still on your screen from the layer you'd left could make the addon think you were back on it ("Layer E was B").
 - Layers are now told apart by the mobs you see. What a host's addon reports still counts toward which hosts are on which layer, but it no longer merges two layers or names the one you land on; after a targeted swap the label shows "?" until a mob confirms it.
 - While hosting, the status line says what's happening: Hosting (inviting Bram), (Bram joined), (moved Bram), or (Bram didn't join / didn't move / is on your layer).
 - Every option explains itself when you hover it.
-- **Diagnostics** at the bottom of the options (or `/la diag`) opens a window with a full report, already selected: press Ctrl+C and paste it into a bug report. It covers your changed settings, the networks, your swaps, recent "moved back" swaps with their timing, the layers in your zone with the codes their mobs carry and their hosts, errors and the last 100 log lines. The log starts fresh with each new version, so old errors don't show up.
+- **Diagnostics** at the bottom of the options (or `/la diag`) opens a window with a full report, already selected: press Ctrl+C and paste it into a bug report. It covers your changed settings, the networks, the swap limit in each zone with its refusals and when zones reopened, your swaps, recent "moved back" swaps with their timing, the layers in your zone with the codes their mobs carry and their hosts, errors and the last 100 log lines. The log starts fresh with each new version, so old errors don't show up.
 
 ## 0.2.4
 

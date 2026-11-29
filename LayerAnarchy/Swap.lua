@@ -403,11 +403,15 @@ local function verdict(s, join)
   local hostZone = unit and LA.ZoneOf(LA.Safe(C_Map.GetBestMapForUnit(unit)))
   leave(s, "verdict")
   if hostZone and hostZone ~= LA.ZoneMapID() then return retry("zone", "Other zone – retrying") end
-  if LA.Limit.Likely(apart) then
-    local n = LA.Limit.Refused()
-    return finish("refused", "Refused – " .. n .. " this hour", "Reset in " .. LA.Countdown(LA.Limit.Left() or HOUR))
-  end
   if apart then return retry("ended", "Not moved – retrying") end
+  -- the host was on another layer when it invited and is on ours now: the game refused to move us and moved it
+  if s.crossShard then
+    local zone = LA.ZoneMapID()
+    LA.Limit.Refused(s.host, zone)
+    local resetAt = LA.Limit.CappedUntil(zone)
+    return finish("refused", "Refused – host pulled to you",
+      resetAt and ("Capped in " .. LA.ZoneName(zone) .. " · reset in " .. (LA.Countdown(resetAt - time()))))
+  end
   retry("same", "Same layer – retrying")
 end
 
@@ -422,8 +426,8 @@ local function wanted(s, key, friend)
   return not friend and (s.asked[key] or (s.anyUntil and GetTime() < s.anyUntil))
 end
 
-local function take(s, name, key)
-  s.host, s.hostKey, leftToPlayer = name, key, nil
+local function take(s, name, key, crossShard)
+  s.host, s.hostKey, s.crossShard, leftToPlayer = name, key, crossShard, nil
   LA.ExpectGroupLines()
   LA.Stats.Note("invite")
   local auto = LA.Setting("auto")
@@ -440,7 +444,7 @@ local function take(s, name, key)
   return auto
 end
 
-local function handled(name, key, friend, sameShard)
+local function handled(name, key, friend, sameShard, crossShard)
   local s = cur
   if s and s.phase == "asking" and wanted(s, key, friend) then
     if sameShard or s.refused[key] then
@@ -454,7 +458,7 @@ local function handled(name, key, friend, sameShard)
       refuse(s, key)
       return true
     end
-    return take(s, name, key)
+    return take(s, name, key, crossShard)
   end
   if friend then
     leftToPlayer = key
@@ -469,8 +473,9 @@ local function onInvite(_, name, _, _, _, _, isCrossShard, _, inviterGUID)
   name = LA.Safe(name)
   local key = LA.NameKey(name)
   if not key then return end
-  local sameShard = LA.Safe(isCrossShard) == false
-  local ours = handled(name, key, social(inviterGUID), sameShard)
+  local cross = LA.Safe(isCrossShard)
+  local sameShard = cross == false
+  local ours = handled(name, key, social(inviterGUID), sameShard, cross == true)
   LA.Layers.Invited(name, sameShard)
   if not ours then ring() end
 end
@@ -508,7 +513,7 @@ end
 
 local function credit(s, why)
   LA.Each("StopAsk", s)
-  LA.Limit.Moved()
+  LA.Limit.Moved(LA.ZoneMapID())
   s.epochBefore = LA.LayerEpoch()
   LA.Moved(why)
   LA.Layers.Landed(s.host)

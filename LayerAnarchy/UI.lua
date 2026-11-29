@@ -583,7 +583,7 @@ local function drawSwaps(cells, v)
   drawCell(cells[1], v.swaps)
   drawCell(cells[2], v.avg, nil, LA.Seconds(v.avg))
   drawCell(cells[3], v.best, C.gold, LA.Seconds(v.best))
-  drawCell(cells[4], v.thisHour, nil, v.limit and v.thisHour .. "/" .. v.limit)
+  drawCell(cells[4], v.thisHour)
 end
 
 local function drawInvites(cells, v)
@@ -986,6 +986,7 @@ local function drawBox(v)
   tint(box.help.label, v.help and C.bright or C.text)
   local swap = box.swap
   setText(swap.label, v.swapText)
+  setEdge(swap, v.swapWarn and BORDER.fail or C.btnEdge)
   local on = v.swapEnabled
   if swap.on ~= on then
     swap.on = on
