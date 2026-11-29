@@ -133,16 +133,8 @@ local function merge(z, a, b)
   keep.leftAt = keep.leftAt and gone.leftAt and math.max(keep.leftAt, gone.leftAt)
   z.store.records[gone.letter] = nil
   gone.into = keep
-  if z.rec == gone then z.rec = keep end
-  syncStore(z)
   prune(z, keep)
   return keep, gone
-end
-
-local function notify(letter, from, why)
-  local text = "Layer " .. from .. " was " .. letter
-  LA.Log("layer", text, why)
-  LA.Flash(text, nil, nil, "idle")
 end
 
 local function leave(z, live)
@@ -192,11 +184,12 @@ end
 
 -- only a creature proves two layers are one; hosts are recorded on layers, never merge them
 local function sameAs(z, rec, why)
-  if rec == z.rec then return end
   local back = rec.leftAt and time() - rec.leftAt
   local keep, gone = merge(z, z.rec, rec)
   arrive(z, keep, back)
-  notify(keep.letter, gone.letter, why)
+  local text = "Layer " .. gone.letter .. " was " .. keep.letter
+  LA.Log("layer", text, why)
+  LA.Flash(text, nil, nil, "idle")
 end
 
 local function freshReading(key)
@@ -231,14 +224,14 @@ end
 local function see(unit)
   local z = here
   if not (z and z.rec) then return end
-  if holdUntil and GetTime() >= holdUntil then holdUntil, stale = nil, nil end
+  if not holdUntil or GetTime() >= holdUntil then holdUntil, stale = nil, nil end
   if holdUntil and not stale then return end
   local guid = unit and LA.Safe(UnitGUID(unit))
   if not guid then return end
   local owner = z.byGuid[guid]
   if owner == z.rec then return end
-  local reading, npc = readingOf(guid)
   if owner and owner == alive(z, stale) then return LA.Log("layer", "stale", labelOf(owner), "ignored") end
+  local reading, npc = readingOf(guid)
   if owner then return sameAs(z, owner, "mob " .. tostring(npc) .. " " .. tostring(reading)) end
   if reading then add(z, z.rec, guid, reading) end
 end
@@ -319,7 +312,7 @@ local function load(id, adopt)
   local z = { id = id, store = store, byGuid = {}, byReading = {}, byHost = {} }
   forget(z)
   for _, rec in pairs(store.records) do index(z, rec) end
-  z.rec, store.expect = store.records[store.current], nil
+  z.rec = store.records[store.current]
   if not adopt then leave(z, false) end
   return z
 end
@@ -459,26 +452,24 @@ function Layers.List()
   local z, n = here, 0
   if z and z.rec then
     forget(z)
-    local now, shown, swapping = time(), z.rec, LA.Swap.Busy()
+    local now, swapping = time(), LA.Swap.Busy()
     local busy = alive(z, LA.Swap.Target())
     for _, rec in pairs(z.store.records) do
-      if rec ~= z.rec or rec == shown then
-        n = n + 1
-        local row = rows[n] or {}
-        rows[n] = row
-        local hosts, wait = hostsOn(rec, now)
-        row.rec, row.here, row.busy, row.name = rec, rec == shown, rec == busy, labelOf(rec)
-        row.when = row.here and "now" or (span(now - rec.leftAt) .. " ago")
-        row.enabled = not row.here and hosts > 0 and not swapping
-        row.state, row.ready = nil, nil
-        if row.here then
-          row.hosts = "you are here"
-        elseif hosts == 0 then
-          row.hosts = "no hosts known"
-        else
-          row.hosts = hosts .. (hosts == 1 and " host · " or " hosts · ")
-          row.state, row.ready = wait > 0 and LA.Clock(wait) or "ready", wait <= 0
-        end
+      n = n + 1
+      local row = rows[n] or {}
+      rows[n] = row
+      local hosts, wait = hostsOn(rec, now)
+      row.rec, row.here, row.busy, row.name = rec, rec == z.rec, rec == busy, labelOf(rec)
+      row.when = row.here and "now" or (span(now - rec.leftAt) .. " ago")
+      row.enabled = not row.here and hosts > 0 and not swapping
+      row.state, row.ready = nil, nil
+      if row.here then
+        row.hosts = "you are here"
+      elseif hosts == 0 then
+        row.hosts = "no hosts known"
+      else
+        row.hosts = hosts .. (hosts == 1 and " host · " or " hosts · ")
+        row.state, row.ready = wait > 0 and LA.Clock(wait) or "ready", wait <= 0
       end
     end
   end
@@ -507,9 +498,8 @@ function Layers.Report(lines)
       for _, e in pairs(rec.hosts) do hosts[#hosts + 1] = e.name .. " " .. (e.reading or "-") .. (trusted(e, now) and "" or " (old)") end
       table.sort(hosts)
       lines[#lines + 1] = ("  %s: %d mobs · codes %s · %s · hosts %s"):format(labelOf(rec), rec.size,
-        #codes > 0 and table.concat(codes, ", ") or "none",
-        rec.leftAt and ("left " .. span(now - rec.leftAt) .. " ago") or "current",
-        #hosts > 0 and table.concat(hosts, ", ") or "none")
+        LA.ListText(codes, ", "), rec.leftAt and ("left " .. span(now - rec.leftAt) .. " ago") or "current",
+        LA.ListText(hosts, ", "))
     end
   end
   return lines

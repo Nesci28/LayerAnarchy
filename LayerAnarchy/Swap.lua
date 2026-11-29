@@ -325,7 +325,6 @@ function Swap.Busy() return cur ~= nil end
 
 function Swap.Target() return cur and cur.target and cur.target.record end
 
-
 local function lateAsk() return GetTime() < lateUntil and lastAsk or nil end
 
 local function addressed(s, key) return s and (s.asked[key] or s.offers[key]) end
@@ -476,7 +475,7 @@ local function onJoined()
   if not awaitingJoin(s) or not IsInGroup() then return end
   setPhase(s, "joined")
   local unit = LA.UnitFor(s.hostKey)
-  s.joinedAt, s.hostPhase, s.leaving = GetTime(), unit and LA.Safe(UnitPhaseReason(unit)), false
+  s.joinedAt, s.hostPhase, s.leaving = GetTime(), unit and LA.PhaseOf(unit), false
   s.joins = s.joins + 1
   LA.char.swapHost = { key = s.hostKey, at = time() }
   LA.After(VERDICT_AFTER, verdict, s, s.joins)
@@ -493,17 +492,19 @@ local function finishMoved(s)
   finish("moved")
 end
 
-local function onTransfer()
-  local s = cur
-  if not (s and s.phase == "joined") then return end
-  setPhase(s, "moved")
+local function credit(s, why)
   LA.Each("StopAsk", s)
   LA.Limit.Moved()
   s.epochBefore = LA.LayerEpoch()
-  LA.Moved("swap")
+  LA.Moved(why)
   LA.Layers.Landed(s.host)
-  LA.WatchMoveBack(s.epochBefore, LEAVE_AFTER + MOVED_BACK_WATCH + SETTLE_MARGIN)
   landed = { host = s.host, joinedAt = s.joinedAt, movedAt = GetTime(), phase = s.hostPhase }
+end
+
+local function moved(s)
+  setPhase(s, "moved")
+  credit(s, "swap")
+  LA.WatchMoveBack(s.epochBefore, LEAVE_AFTER + MOVED_BACK_WATCH + SETTLE_MARGIN)
   if LA.Setting("autoLeave") then
     s.leaveAt = GetTime() + LEAVE_AFTER
     LA.After(LEAVE_AFTER, leaveAfterMove, s)
@@ -514,22 +515,21 @@ end
 -- the game can move you seconds after you leave a host's group: that move is the host's
 local function movedLate(s)
   s.host = s.lastHost
-  LA.Each("StopAsk", s)
-  LA.Limit.Moved()
-  LA.Moved("late")
-  LA.Layers.Landed(s.host)
+  credit(s, "late")
+  landed.leftAt = s.lastHostAt
+  LA.WatchMoveBack(s.epochBefore, MOVED_BACK_WATCH + SETTLE_MARGIN)
   finish("moved")
 end
 
-function Swap.TakeTransfer(border)
+function Swap.TakeTransfer(explained)
   local s = cur
   if not s then return false end
   if s.phase == "joined" then
-    onTransfer()
+    moved(s)
     return true
   end
   local late = s.lastHostAt and GetTime() - s.lastHostAt <= LATE_MOVE
-  if border or not late or (s.phase ~= "asking" and s.phase ~= "invited") then return false end
+  if explained or not late or (s.phase ~= "asking" and s.phase ~= "invited") then return false end
   movedLate(s)
   return true
 end
@@ -540,7 +540,7 @@ local function onGroupLeft()
   local s = cur
   if not s then return end
   if s.phase == "moved" then
-    if landed then landed.leftAt = GetTime() end
+    landed.leftAt = GetTime()
     return finishMoved(s)
   end
   if s.phase ~= "joined" or s.leaving then return end

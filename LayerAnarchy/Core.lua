@@ -98,7 +98,6 @@ function LA.Log(kind, ...)
   db.logAt = at % LOG_MAX + 1
 end
 
-
 function LA.Count(key) counts[key] = (counts[key] or 0) + 1 end
 
 function LA.Tally(key)
@@ -851,6 +850,10 @@ local function confirmRefresh() C_PlayerInteractionManager.ShardTransferConfirm(
 
 local REFRESH_NOTICE = { text = "", tone = "warn", buttons = { { text = "Refresh now", onClick = confirmRefresh } } }
 
+function LA.Seconds(sec) return sec and ("%.1fs"):format(sec) or "–" end
+
+function LA.ListText(list, sep) return #list > 0 and table.concat(list, sep) or "none" end
+
 function LA.Clock(sec)
   sec = math.max(0, math.floor(sec + 0.5))
   return string.format("%d:%02d", math.floor(sec / MINUTE), sec % MINUTE)
@@ -936,18 +939,16 @@ function LA.WatchMoveBack(epoch, seconds) backWatch = { epoch = epoch, untilAt =
 local PHASES = { [0] = "phasing", [1] = "sharding", [2] = "war mode", [3] = "chromie time" }
 local BACKS_KEPT = 10
 
-local function since(from, to) return from and to and ("%.1fs"):format(to - from) or "–" end
-
 local function noteMoveBack(at)
-  local m = LA.Swap.Landed()
+  local m = LA.Swap.Landed() or EMPTY
+  local left = m.leftAt
   local back = {
-    at = date("%H:%M:%S"), zone = LA.ZoneMapID(), host = m and m.host or "?",
-    grouped = since(m and m.joinedAt, m and m.leftAt), stayed = since(m and m.movedAt, m and m.leftAt),
-    after = m and m.leftAt and (since(m.leftAt, at) .. " after leaving") or "while still grouped",
-    phase = m and (PHASES[m.phase] or tostring(m.phase)) or "?",
+    at = date("%H:%M:%S"), zone = LA.ZoneMapID(), host = m.host or "?",
+    grouped = LA.Seconds(left and m.joinedAt and left - m.joinedAt), stayed = LA.Seconds(left and m.movedAt and left - m.movedAt),
+    after = left and (LA.Seconds(at - left) .. " after leaving") or "while still grouped",
+    phase = m ~= EMPTY and (PHASES[m.phase] or tostring(m.phase)) or "?",
   }
-  local backs = LA.db.backs or {}
-  LA.db.backs = backs
+  local backs = LA.db.backs
   backs[#backs + 1] = back
   if #backs > BACKS_KEPT then table.remove(backs, 1) end
   LA.Log("moved", "moved back", (LA.Layers.Label()), back.host, back.grouped, back.stayed, back.after, back.phase)
@@ -973,7 +974,7 @@ local function onTransfer()
   local wasRefresh = refreshAt ~= nil
   refreshAt = nil
   LA.Layers.Hold(SIGHTINGS_HELD)
-  if LA.Swap.TakeTransfer(crossedBorder(GetTime())) then return end
+  if LA.Swap.TakeTransfer(wasRefresh or crossedBorder(GetTime())) then return end
   -- the zone change of a border crossing can arrive after its transfer
   LA.After(TRANSFER_SETTLE, judgeTransfer, GetTime(), wasRefresh)
 end
@@ -1085,7 +1086,7 @@ local function onAddonLoaded(_, name)
   local db = LayerAnarchyDB
   db.settings, db.nets, db.chars, db.channels = db.settings or {}, db.nets or {}, db.chars or {}, db.channels or {}
   if db.diagFor ~= LA.VERSION then db.diagFor, db.log, db.logAt, db.tallies, db.backs = LA.VERSION, nil, nil, nil, nil end
-  db.log, db.tallies = db.log or {}, db.tallies or {}
+  db.log, db.tallies, db.backs = db.log or {}, db.tallies or {}, db.backs or {}
   for version = (db.version or 0) + 1, #MIGRATE do MIGRATE[version](db) end
   db.version = #MIGRATE
   sweepSettings(db.settings)
@@ -1125,7 +1126,7 @@ local function missingApis()
     for part in path:gmatch("[^.]+") do v = type(v) == "table" and v[part] or nil end
     if v == nil then missing[#missing + 1] = path end
   end
-  return #missing > 0 and table.concat(missing, ", ") or "none"
+  return LA.ListText(missing, ", ")
 end
 
 local function countsText()
@@ -1153,14 +1154,20 @@ local function tallies(prefix)
     t[prefix .. "same"] or 0, t[prefix .. "noshow"] or 0)
 end
 
+-- every setting, named as the options name it; the report stands even when the options never got built
 local function settingsText()
-  local changed = {}
-  for _, row in ipairs(LA.UI.Settings) do
-    local key, name, fmt = row[1], row[2], row[3]
-    local v = LA.Setting(key)
-    if v ~= DEFAULTS[key] then changed[#changed + 1] = name .. " " .. (fmt and (fmt(v)) or (v and "on" or "off")) end
+  local named, keys, changed = {}, {}, {}
+  for _, row in ipairs(LA.UI.Settings) do named[row[1]] = row end
+  for key in pairs(DEFAULTS) do keys[#keys + 1] = key end
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    local v, row = LA.Setting(key), named[key] or EMPTY
+    if v ~= DEFAULTS[key] then
+      local shown = row[3] and (row[3](v)) or type(v) == "boolean" and (v and "on" or "off") or tostring(v)
+      changed[#changed + 1] = (row[2] or key) .. " " .. shown
+    end
   end
-  return #changed > 0 and table.concat(changed, " · ") or "none"
+  return LA.ListText(changed, " · ")
 end
 
 local function channelsText()
@@ -1171,10 +1178,8 @@ local function channelsText()
   end
   table.sort(list, function(a, b) return a[1] < b[1] end)
   for i, c in ipairs(list) do list[i] = c[2] end
-  return #list > 0 and table.concat(list, " · ") or "none"
+  return LA.ListText(list, " · ")
 end
-
-local function seconds(sec) return sec and ("%.1fs"):format(sec) or "–" end
 
 local function appendAll(lines, more)
   for _, line in ipairs(more) do lines[#lines + 1] = line end
@@ -1197,19 +1202,18 @@ local function diagLines()
     local seen, talking, hosts = LA.Stats.Net(net.id)
     lines[#lines + 1] = ("  %s: %d seen · %d talking%s"):format(net.name, seen, talking, hosts and (" · " .. hosts .. " hosts") or "")
   end
-  local thisHour, limit = LA.Limit.ThisHour()
   appendAll(lines, {
     "Channels: " .. channelsText(),
     "",
-    ("Swaps this hour: %d%s · window %s · lockouts %d"):format(thisHour, limit and (" of " .. limit .. " (learned)") or "",
+    ("Swaps this hour: %d%s · window %s · lockouts %d"):format(st.thisHour, st.limit and (" of " .. st.limit .. " (learned)") or "",
       tostring(c.learned.window), #c.lockouts),
-    ("Swaps, %s: %d · avg %s · best %s · invites taken %d, same layer %d, late %d"):format(window, st.swaps, seconds(st.avg),
-      seconds(st.best), st.taken, st.same, st.late),
+    ("Swaps, %s: %d · avg %s · best %s · invites taken %d, same layer %d, late %d"):format(window, st.swaps, LA.Seconds(st.avg),
+      LA.Seconds(st.best), st.taken, st.same, st.late),
     "Hosted: " .. tallies("host.") .. " · flying: " .. tallies("fly."),
   })
   local counted = countsText()
   if counted ~= "" then lines[#lines + 1] = "Counts: " .. counted end
-  local backs = LA.db.backs or EMPTY
+  local backs = LA.db.backs
   lines[#lines + 1] = "Moved back:" .. (#backs > 0 and "" or " none")
   for _, b in ipairs(backs) do
     lines[#lines + 1] = ("  %s %s · zone %s · grouped %s · left %s after the move · back %s · host phase %s"):format(
@@ -1225,13 +1229,11 @@ local function diagLines()
   return lines
 end
 
-local function showDiag()
+function LA.ShowDiag()
   local lines = diagLines()
   if LA.Try("ui", LA.UI.Report, table.concat(lines, "\n")) then return end
   for _, line in ipairs(lines) do print(line) end
 end
-
-LA.ShowDiag = showDiag
 
 local function cpuShare(metric)
   local P = C_AddOnProfiler
@@ -1256,7 +1258,7 @@ local function setHost(on) return function() LA.SetSetting("help", on) end end
 local COMMANDS = {
   swap = LayerAnarchy_Swap, focus = LayerAnarchy_Focus,
   ["host on"] = setHost(true), ["host off"] = setHost(false),
-  diag = showDiag, ["diag perf"] = printPerf,
+  diag = LA.ShowDiag, ["diag perf"] = printPerf,
 }
 
 function LA.Command(text, fn) COMMANDS[text] = fn end

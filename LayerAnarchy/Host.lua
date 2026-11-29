@@ -5,7 +5,9 @@ LA.Host = Host
 
 local RECENT, INVITE_WAIT, SAME_WAIT, MOVE_WAIT, RELEASE_AFTER, BACKOFF, LINES_FOR = 60, 60, 10, 60, 30, 300, 150
 local LIMIT_WINDOW, GROUP_MAX, OUTCOME_FOR = 3600, 5, 5
-local OUTCOMES = { moved = "moved %s", stuck = "%s didn't move", same = "%s on your layer", noshow = "%s didn't join" }
+local OUTCOMES = {
+  moved = "Hosting (moved %s)", stuck = "Hosting (%s didn't move)", same = "Hosting (%s on your layer)", noshow = "Hosting (%s didn't join)",
+}
 local TAXI_RECHECKS = { 1, 3 }
 local SHARDING = Enum.PhaseReason.Sharding
 local NO_SHOW = { ERR_DECLINE_GROUP_S = true, ERR_ALREADY_IN_GROUP_S = true, ERR_BAD_PLAYER_NAME_S = true }
@@ -166,8 +168,8 @@ local function settle(key, result)
   LA.Gate(blindKind(), key, 0)
 end
 
-local function drop(key, outcome)
-  if outcome then settle(key, outcome) end
+local function drop(key, result)
+  if result then settle(key, result) end
   Host.guests[key] = nil
   local now = time()
   if now - droppedAt >= LINES_FOR then wipe(dropped) end
@@ -277,7 +279,7 @@ function Host.View(v)
   end
   local g = newestGuest()
   if g then
-    v.status = "Hosting (" .. (g.joinedAt and (g.name .. " joined") or ("inviting " .. g.name)) .. ")"
+    v.status = g.joinedAt and ("Hosting (" .. g.name .. " joined)") or ("Hosting (inviting " .. g.name .. ")")
     return
   end
   if why then
@@ -287,10 +289,10 @@ function Host.View(v)
   end
   local left = outcome and outcome.at + OUTCOME_FOR - GetTime()
   if left and left > 0 then
-    v.status = "Hosting (" .. OUTCOMES[outcome.result]:format(outcome.name) .. ")"
+    v.status = OUTCOMES[outcome.result]:format(outcome.name)
     return LA.WakeIn(left)
   end
-  v.status = "Hosting"
+  outcome, v.status = nil, "Hosting"
 end
 
 local function onRoster() if next(Host.guests) then Host.Check() else LA.Refresh() end end

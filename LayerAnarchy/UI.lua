@@ -358,6 +358,12 @@ end
 
 local function hideTip() GameTooltip:Hide() end
 
+local function tipped(f, tip)
+  f.tip = tip
+  f:SetScript("OnEnter", showTip)
+  f:SetScript("OnLeave", hideTip)
+end
+
 local function glyphButton(parent, onClick, draw)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(GLYPH_BTN, GLYPH_BTN)
@@ -400,10 +406,9 @@ local function optionRow(list, i, text, key, tip)
   skin(pill, C.btn, C.btnEdge)
   pill.label = fontString(pill, FONT, SIZE.option, C.grey)
   pill.label:SetPoint("CENTER")
-  r.key, r.pill, r.tip = key, pill, tip
+  r.key, r.pill = key, pill
   r:SetScript("OnClick", function(self) LA.ToggleSetting(self.key) end)
-  r:SetScript("OnEnter", showTip)
-  r:SetScript("OnLeave", hideTip)
+  tipped(r, tip)
   rows[i] = r
   UI.Settings[#UI.Settings + 1] = { key, text }
 end
@@ -460,11 +465,7 @@ local function sliderRow(list, i, text, key, lo, hi, step, fmt, tip)
     self.held = nil
     commit(self, self:GetValue())
   end)
-  if tip then
-    r.tip = tip
-    r:SetScript("OnEnter", showTip)
-    r:SetScript("OnLeave", hideTip)
-  end
+  tipped(r, tip)
   sliders[#sliders + 1] = sl
   UI.Settings[#UI.Settings + 1] = { key, text, fmt }
 end
@@ -477,12 +478,13 @@ end
 
 local function scaleText(v) return math.floor(v * 100 + 0.5) .. "%" end
 
-local function drawer(name, title, onHide)
-  local d = CreateFrame("Frame", name, box)
+local function drawer(name, title, onHide, parent)
+  parent = parent or box
+  local d = CreateFrame("Frame", name, parent)
   d:EnableMouse(true)
   d:SetClampedToScreen(true)
   d:Hide()
-  d:SetFrameLevel(box:GetFrameLevel() + DRAWER_LEVEL)
+  d:SetFrameLevel(parent:GetFrameLevel() + DRAWER_LEVEL)
   skin(d, C.bg, BORDER.neutral)
   tinsert(UISpecialFrames, name)
   d:SetScript("OnHide", onHide)
@@ -514,10 +516,8 @@ local function buildOptions()
   diag:SetPoint("TOPLEFT", 0, -y)
   diag:SetPoint("TOPRIGHT", 0, -y)
   setText(diag.label, "Diagnostics")
-  diag.tip = "A report of your settings, networks, swaps, layers and recent log, ready to copy into a bug report."
   diag:SetScript("OnClick", LA.ShowDiag)
-  diag:SetScript("OnEnter", showTip)
-  diag:SetScript("OnLeave", hideTip)
+  tipped(diag, "A report of your settings, networks, swaps, layers and recent log, ready to copy into a bug report.")
   fitDrawer(d, y + ROW)
   d.sync = syncOptions
 end
@@ -529,33 +529,22 @@ function REPORT.Fill()
 end
 
 function REPORT.Build()
-  local f = CreateFrame("Frame", REPORT.NAME, UIParent)
-  f:SetSize(REPORT.W, HEAD_TOP + HEAD_H + REPORT.TEXT_H + DRAWER_BOTTOM)
+  local f = drawer(REPORT.NAME, REPORT.TITLE, function() REPORT.text:ClearFocus() end, UIParent)
+  f:SetWidth(REPORT.W)
   f:SetPoint("CENTER")
   f:SetFrameStrata("DIALOG")
-  f:SetClampedToScreen(true)
   f:SetMovable(true)
   f:SetDontSavePosition(true)
-  f:EnableMouse(true)
-  skin(f, C.bg, BORDER.neutral)
-  tinsert(UISpecialFrames, REPORT.NAME)
-  local head = CreateFrame("Frame", nil, f)
-  head:SetHeight(HEAD_H)
-  head:SetPoint("TOPLEFT", DRAWER_INSET, -HEAD_TOP)
-  head:SetPoint("TOPRIGHT", -DRAWER_INSET, -HEAD_TOP)
+  layoutDrawer(f, true)
+  fitDrawer(f, REPORT.TEXT_H)
+  local head, well = f.head, f.body
   head:EnableMouse(true)
   head:RegisterForDrag("LeftButton")
   head:SetScript("OnDragStart", function() f:StartMoving() end)
   head:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
-  label(head, FONT, SIZE.title, C.value, REPORT.TITLE)
-  local close = glyphButton(head, function() f:Hide() end, icon(CLOSE_SIZE, ICON.minus, CROSS))
-  close:SetPoint("RIGHT")
   local hint = fontString(head, NARROW, SIZE.seg, C.dim)
-  hint:SetPoint("RIGHT", close, "LEFT", -SEG_GAP, 0)
+  hint:SetPoint("RIGHT", f.close, "LEFT", -SEG_GAP, 0)
   setText(hint, REPORT.HINT)
-  local well = CreateFrame("Frame", nil, f)
-  well:SetPoint("TOPLEFT", head, "BOTTOMLEFT")
-  well:SetPoint("BOTTOMRIGHT", -DRAWER_INSET, DRAWER_BOTTOM)
   skin(well, C.well, C.rule)
   local bar = CreateFrame("EventFrame", nil, well, "MinimalScrollBar")
   bar:SetPoint("TOPRIGHT", -REPORT.PAD, -REPORT.PAD)
@@ -573,7 +562,6 @@ function REPORT.Build()
   text:RegisterCallback("OnTextChanged", function(_, _, typed) if typed then REPORT.Fill() end end, REPORT)
   text:RegisterCallback("OnEscapePressed", function() f:Hide() end, f)
   edit:HookScript("OnMouseUp", function(self) self:HighlightText() end)
-  f:SetScript("OnHide", function() text:ClearFocus() end)
   REPORT.frame, REPORT.text, REPORT.edit = f, text, edit
   thinEdges()
 end
@@ -591,12 +579,10 @@ local function drawCell(fs, n, positive, text)
   tint(fs, (n or 0) == 0 and C.faint or positive or C.text)
 end
 
-local function drawSeconds(fs, sec, positive) drawCell(fs, sec, positive, sec and ("%.1fs"):format(sec)) end
-
 local function drawSwaps(cells, v)
   drawCell(cells[1], v.swaps)
-  drawSeconds(cells[2], v.avg)
-  drawSeconds(cells[3], v.best, C.gold)
+  drawCell(cells[2], v.avg, nil, LA.Seconds(v.avg))
+  drawCell(cells[3], v.best, C.gold, LA.Seconds(v.best))
   drawCell(cells[4], v.thisHour, nil, v.limit and v.thisHour .. "/" .. v.limit)
 end
 
@@ -943,8 +929,7 @@ local function noteButton(i)
   b:SetScript("OnClick", function(self)
     if self.onClick then self.onClick() end
   end)
-  b:SetScript("OnEnter", showTip)
-  b:SetScript("OnLeave", hideTip)
+  tipped(b)
   watchHover(b)
   note.buttons[i] = b
   thinEdges()
