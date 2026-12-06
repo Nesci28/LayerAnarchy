@@ -63,6 +63,8 @@ local LEFT = { YOU_LEFT = true, SUSPENDED = true }
 local REFUSED = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true, password = true }
 -- refused channels count toward the game's limit until logout; the player keeps room for their own
 local FREE_KEPT = 2
+-- the game's notice for a channel we left or that refused us comes after we've let it go
+local QUIET_FOR = 10
 local MAP_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
 local NOTICE_EVENTS = { "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }
 local EMPTY = {}
@@ -434,7 +436,7 @@ function LA.ClearPrefill()
   endPrefill()
 end
 
-local joins, mine, wanted, placed, refused, reloaded = {}, {}, {}, {}, {}
+local joins, mine, wanted, placed, refused, quiet, reloaded = {}, {}, {}, {}, {}, {}
 
 LA.On("PLAYER_ENTERING_WORLD", function(_, _, isReloadingUi)
   if reloaded == nil then reloaded = LA.Safe(isReloadingUi) == true end
@@ -481,6 +483,18 @@ local function listedDisabled(name)
   return false
 end
 
+local function letGo(name)
+  LA.db.channels[name] = nil
+  quiet[name:lower()] = GetTime() + QUIET_FOR
+end
+
+-- a channel the game refused stays listed, disabled, until logout; after a /reload only the list remembers it
+function LA.ChannelRefused(name)
+  local low = name:lower()
+  if not refused[low] and listedDisabled(name) then refused[low] = "NOT_ALLOWED_IN_CHANNEL" end
+  return refused[low] ~= nil
+end
+
 local function finishJoin(name, why)
   local job = joins[name]
   if not job then return end
@@ -491,7 +505,7 @@ local function finishJoin(name, why)
   if REFUSED[why] then refused[name:lower()] = why end
   if not id then
     why = why or "timeout"
-    LA.db.channels[name] = nil
+    letGo(name)
     LA.Log("channel-failed", name, why, C_ChatInfo.GetNumActiveChannels() .. " channels")
     return job.onDone(name, nil, why)
   end
@@ -502,7 +516,7 @@ end
 
 local function startJoin(job)
   local name = job.name
-  if refused[name:lower()] then return job.onDone(name, nil, refused[name:lower()]) end
+  if LA.ChannelRefused(name) then return job.onDone(name, nil, refused[name:lower()]) end
   local id = LA.ChannelId(name)
   if id then
     if mine[name:lower()] then return job.onDone(name, id) end
@@ -533,7 +547,8 @@ function LA.LeaveChannels(owner, keep)
   for name, by in pairs(channels) do
     if by == owner and not keep[name] then
       if (mine[name:lower()] or reloaded) and LA.ChannelId(name) then pcall(LeaveChannelByName, name) end
-      mine[name:lower()], channels[name] = nil, nil
+      mine[name:lower()] = nil
+      letGo(name)
     end
   end
   for name, by in pairs(wanted) do
@@ -601,7 +616,7 @@ end
 
 local function isOurNotice(_, _, _, _, _, _, _, _, _, _, base)
   base = LA.Safe(base)
-  return base ~= nil and LA.db.channels[base] ~= nil
+  return base ~= nil and (LA.db.channels[base] ~= nil or (quiet[base:lower()] or 0) > GetTime())
 end
 
 local gates, gateCount = {}, 0

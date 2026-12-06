@@ -89,7 +89,7 @@ end
 -- when the game refuses the one before, since a refused channel takes up a slot until logout
 local function firstOpen()
   for _, name in ipairs(names) do
-    if not failed[name] then return name end
+    if not failed[name] and not LA.ChannelRefused(name) then return name end
   end
 end
 

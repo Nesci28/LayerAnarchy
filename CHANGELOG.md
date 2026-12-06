@@ -7,6 +7,7 @@
 - Asks now carry your Preferred Play language and region (Options › Social), as LayerSwap and Bulo do, and hosts with the same setting are asked first. Players whose setting differed from their host's were moved back once they left the group.
 - VoidMap and VoidHonor count as other layer addons, since they now carry VoidLayer's hosting.
 - `/la diag` shows how many of the game's 20 channels are in use.
+- Fixed: "Left Channel" lines showed when Layer Anarchy left one of its own channels. Its channel messages all stay hidden now, and after a `/reload` a channel the game had refused is no longer taken for a joined one.
 - Fixed: when the game took a few seconds to move you, the swap had already left the host's group, and the game put you back on your old layer. While the host is still on another layer, the swap now stays in the group for up to 15 seconds, as LayerSwap does.
 - Swaps you were moved back from no longer count in the stats.
 - `/la diag` now logs why each join ended, how long each move took, and the game's refresh countdown when the swap leaves a group.
