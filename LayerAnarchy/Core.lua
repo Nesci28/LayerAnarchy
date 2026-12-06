@@ -16,7 +16,7 @@ local API_CHECKS = {
   "JoinTemporaryChannel", "JoinChannelByName", "JoinPermanentChannel", "GetSelectedDisplayChannel",
   "C_FriendList.SendWho", "C_FriendList.SetWhoToUi", "UnitPhaseReason", "GetEvictionTimeRemaining",
   "C_PlayerInteractionManager.ShardTransferConfirm", "ChatFrameUtil.OpenChat", "ERR_UNINVITE_YOU",
-  "C_ChatInfo.AreOutgoingAddonChatMessagesRestricted",
+  "C_ChatInfo.AreOutgoingAddonChatMessagesRestricted", "C_AccountServices.GetPreferredPlaySettings",
 }
 
 local TOKEN_MIN, TOKEN_MAX = 100000, 999999

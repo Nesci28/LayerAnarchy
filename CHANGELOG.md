@@ -2,6 +2,11 @@
 
 ## 0.2.6
 
+- Fixed: Layer Anarchy filled up your chat channels until the game said "You can only be in 20 channels at a time". A channel the game refuses stays in your list until you log out, and VoidNet's main channel was refused every hour. Layer Anarchy now joins one AutoLayer channel instead of four, VoidNet stays on the backup channel that worked the hour before, and nothing is joined once you're two channels from the game's limit.
+- Fixed: with Gamepad UI on, swapping broke the controller ("tried to call the protected function SetPreferredGamepadInteractTarget()"). Layer Anarchy no longer closes the game's popups then, so you accept the host's invite yourself.
+- Asks now carry your Preferred Play language and region (Options › Social), as LayerSwap and Bulo do, and hosts with the same setting are asked first. Players whose setting differed from their host's were moved back once they left the group.
+- VoidMap and VoidHonor count as other layer addons, since they now carry VoidLayer's hosting.
+- `/la diag` shows how many of the game's 20 channels are in use.
 - Fixed: when the game took a few seconds to move you, the swap had already left the host's group, and the game put you back on your old layer. While the host is still on another layer, the swap now stays in the group for up to 15 seconds, as LayerSwap does.
 - Swaps you were moved back from no longer count in the stats.
 - `/la diag` now logs why each join ended, how long each move took, and the game's refresh countdown when the swap leaves a group.

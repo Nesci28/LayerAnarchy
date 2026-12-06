@@ -5,6 +5,7 @@ local PREFIX = NET.prefixes[1]
 local RULES_TAG = "r3"
 local BURST, BURST_GAP, MAX_ASK, REPLY_WINDOW, HOST_RECENT = 8, 1, 49, 4, 3600
 local HEARD_GAP, LAYER_ID_MAX, EPOCH_MOD = 10, 24, 100
+local PREF_PAIR, PREF_KEEP, PREF_MAX = 5, 7 * 86400, 9999
 local WHO_WAIT, WHO_LATE_FOR, WHO_REUSE, WHO_MAX, WHO_GAP = 5, 30, 10, 50, 2.5
 local THROTTLED = Enum.SendAddonMessageResult.AddonMessageThrottle
 local WHO_ORIGIN = Enum.SocialWhoOrigin.Social
@@ -160,6 +161,32 @@ end
 
 local function whisper(text, target) return LA.SendAddon(PREFIX, text, "WHISPER", target) end
 
+-- Outside a group the game places a player by the account's Preferred Play language and location, and players whose
+-- setting differed from their host's were moved back after leaving (LayerSwap 1.14.70): asks carry ours, hosts answer
+-- with theirs, and hosts that match are asked first
+local prefRequested, prefLogged
+
+local function whole(v) return type(v) == "number" and v >= 0 and v <= PREF_MAX and v % 1 == 0 end
+
+local function ownPref()
+  local loaded, lang, loc = C_AccountServices.GetPreferredPlaySettings()
+  loaded, lang, loc = LA.Safe(loaded), LA.Safe(lang), LA.Safe(loc)
+  if loaded == true and whole(lang) and whole(loc) then
+    local pair = ("%d.%d"):format(lang, loc)
+    if not prefLogged then
+      prefLogged = true
+      LA.Log(NET.id, "pref", pair)
+    end
+    return pair
+  end
+  if not prefRequested then
+    prefRequested = true
+    pcall(C_AccountServices.RequestPreferredPlaySettings)
+  end
+end
+
+local function samePref(e, mine, now) return mine ~= nil and e.pref == mine and now - (e.prefAt or 0) <= PREF_KEEP end
+
 local function parseTag(text)
   local body = text:match("<LS([^<>]*)>")
   if not body then return nil end
@@ -168,23 +195,27 @@ local function parseTag(text)
   tag.want = body:match("want%s+(%d+%-%d+)")
   for id in body:gmatch("not%s+(%d+%-%d+)") do tag.nots[#tag.nots + 1] = id end
   tag.rules = (" " .. body .. " "):match("%sr(%d+)%s")
+  tag.pref = (" " .. body .. " "):match("%sp(%d+%.%d+)%s")
   return tag
 end
 
 local function hostsFirst(names)
-  local first, rest, seen = {}, {}, {}
+  local mine, now = cur and cur.pref, time()
+  local matched, hosts, rest, seen = {}, {}, {}, {}
   for _, name in ipairs(names) do
     local key = LA.NameKey(name)
     if key and not seen[key] then
       seen[key] = true
       local e = book.entries[key]
-      local list = (e and e.host) and first or rest
+      local list = not (e and e.host) and rest or samePref(e, mine, now) and matched or hosts
       list[#list + 1] = name
     end
   end
-  for _, name in ipairs(rest) do first[#first + 1] = name end
-  for i = #first, MAX_ASK + 1, -1 do first[i] = nil end
-  return first
+  for _, list in ipairs({ hosts, rest }) do
+    for _, name in ipairs(list) do matched[#matched + 1] = name end
+  end
+  for i = #matched, MAX_ASK + 1, -1 do matched[i] = nil end
+  return matched
 end
 
 local function knownHosts(zone)
@@ -192,8 +223,12 @@ local function knownHosts(zone)
   local hosts = book:List(function(e, key)
     return e.host and e.zone == zone and now - e.at < HOST_RECENT and not LA.Offline(key)
   end)
-  local names = {}
-  for i, e in ipairs(hosts) do names[i] = e.name end
+  local mine, names, others = ownPref(), {}, {}
+  for _, e in ipairs(hosts) do
+    local list = samePref(e, mine, now) and names or others
+    list[#list + 1] = e.name
+  end
+  for _, name in ipairs(others) do names[#names + 1] = name end
   return names
 end
 
@@ -206,9 +241,10 @@ local function position(zone)
   return string.format("%.1f,%.1f", x * 100, y * 100)
 end
 
-local function request(zone, notId)
+local function request(zone, notId, pref)
   local pos = position(zone)
-  return "inv layer <LS " .. zone .. " not " .. notId .. " " .. RULES_TAG .. (pos and (" " .. pos) or "") .. ">"
+  return "inv layer <LS " .. zone .. " not " .. notId .. " " .. RULES_TAG .. (pref and (" p" .. pref) or "")
+    .. (pos and (" " .. pos) or "") .. ">"
 end
 
 local function live(st) return st ~= nil and cur == st and not st.stopped and st.ask.active end
@@ -342,7 +378,34 @@ local function hostAsk(text, sender, key)
     return heard(sender, key, "s")
   end
   heard(sender, key, "h", true)
-  if not LA.Host.Invite(sender, NET.id) then heard(sender, key, "p", true) end
+  if not LA.Host.Invite(sender, NET.id) then return heard(sender, key, "p", true) end
+  local mine = tag.pref and ownPref()
+  if mine then whisper("pref " .. mine, sender) end
+end
+
+-- a host's pair counts only next to its invite, within PREF_PAIR in either order, while our ask is out
+local prefHeard, prefInvited = {}, {}
+
+local function creditPref(key, name, pair)
+  local st = cur
+  if not (live(st) and st.pref and st.ask.asked[key]) then return end
+  book:Remember(name, { host = true, zone = st.zone, pref = pair, prefAt = time() })
+end
+
+local function onPref(sender, key, pair)
+  local at = prefInvited[key]
+  prefInvited[key] = nil
+  if at and GetTime() - at <= PREF_PAIR then return creditPref(key, sender, pair) end
+  prefHeard[key] = { name = sender, pair = pair, at = GetTime() }
+end
+
+local function onInvite(_, name)
+  local key = LA.NameKey(LA.Safe(name))
+  if not (key and live(cur) and cur.ask.phase == "asking") then return end
+  local h = prefHeard[key]
+  prefHeard[key] = nil
+  if h and GetTime() - h.at <= PREF_PAIR then return creditPref(key, h.name, h.pair) end
+  prefInvited[key] = GetTime()
 end
 
 local function onWhisper(_, text, sender)
@@ -356,6 +419,8 @@ function NET.Init(net)
   book = LA.Book(net.id)
   LA.On("CHAT_MSG_WHISPER", onWhisper)
   LA.On("GROUP_LEFT", resume)
+  LA.On("PARTY_INVITE_REQUEST", onInvite)
+  ownPref()
 end
 
 function NET.OnAddon(_, _, text, chatType, sender, key)
@@ -364,12 +429,14 @@ function NET.OnAddon(_, _, text, chatType, sender, key)
   if whispered and text:find("^[Ii][Nn][Vv] [Ll][Aa][Yy][Ee][Rr]") then return hostAsk(text, sender, key) end
   local asker, layer, zone, flag = text:match("^heard (.-)|([^|]*)|([^|]*)|([^|]*)$")
   if asker then return onHeard(sender, key, asker, layer, zone, flag) end
-  if whispered and text == "same" then onSame(sender) end
+  if whispered and text == "same" then return onSame(sender) end
+  local pair = whispered and text:match("^pref (%d+%.%d+)$")
+  if pair then onPref(sender, key, pair) end
 end
 
 local function newState(ask)
-  local st = { ask = ask, zone = ask.zone, notId = ourId(), queue = {}, seen = {}, i = 1, replies = {} }
-  st.line = request(st.zone, st.notId)
+  local st = { ask = ask, zone = ask.zone, notId = ourId(), queue = {}, seen = {}, i = 1, replies = {}, pref = ownPref() }
+  st.line = request(st.zone, st.notId, st.pref)
   cur = st
   return st
 end
