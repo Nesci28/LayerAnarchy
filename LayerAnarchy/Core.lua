@@ -706,8 +706,14 @@ function LA.CombatLocked()
   return InCombatLockdown() or C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat)
 end
 
+-- The game's own count-down to a world refresh, for the log: a move-back that follows a leave may be announced by one
+function LA.RefreshNote()
+  local left = LA.Safe(GetEvictionTimeRemaining())
+  return left and left > 0 and ("refresh in " .. LA.Seconds(left)) or nil
+end
+
 function LA.LeaveGroup(why)
-  LA.Log("leave", why)
+  LA.Log("leave", why, LA.RefreshNote())
   pcall(C_PartyInfo.LeaveParty)
   -- after the call: its hook takes every leave for the player's own
   LA.ExpectGroupLines()
@@ -1303,8 +1309,8 @@ local function diagLines()
   appendAll(lines, { "Channels: " .. channelsText(), "" })
   LA.Limit.Report(lines)
   appendAll(lines, {
-    ("Swaps, %s: %d · avg %s · best %s · invites taken %d, same layer %d, late %d"):format(window, st.swaps, LA.Seconds(st.avg),
-      LA.Seconds(st.best), st.taken, st.same, st.late),
+    ("Swaps, %s: %d held of %d moves (%d moved back) · avg %s · best %s · invites taken %d, same layer %d, late %d"):format(
+      window, st.swaps, st.moves, st.backs, LA.Seconds(st.avg), LA.Seconds(st.best), st.taken, st.same, st.late),
     "Hosted: " .. tallies("host.") .. " · flying: " .. tallies("fly."),
   })
   local counted = countsText()

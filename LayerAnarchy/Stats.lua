@@ -129,8 +129,9 @@ end
 
 function Stats.View()
   local v = view
-  local swaps, swapTime, best = total("swap")
-  v.swaps, v.avg, v.best = swaps, swaps > 0 and swapTime / swaps or nil, best
+  local moves, swapTime, best = total("swap")
+  v.backs = count("back")
+  v.moves, v.swaps, v.avg, v.best = moves, math.max(0, moves - v.backs), moves > 0 and swapTime / moves or nil, best
   v.taken, v.same, v.late = count("invite"), count("declined same shard"), count("declined late")
   v.thisHour = LA.Limit.ZoneMoves(LA.ZoneMapID())
   hosting(v.ground, "host.", count("asked"))

@@ -1,5 +1,11 @@
 # Layer Anarchy
 
+## 0.2.6
+
+- Fixed: when the game took a few seconds to move you, the swap had already left the host's group, and the game put you back on your old layer. While the host is still on another layer, the swap now stays in the group for up to 15 seconds, as LayerSwap does.
+- Swaps you were moved back from no longer count in the stats.
+- `/la diag` now logs why each join ended, how long each move took, and the game's refresh countdown when the swap leaves a group.
+
 ## 0.2.5
 
 - **Accept and leave automatically** is now two options: **Accept invites automatically** and **Leave the host's group automatically**. Untick the second to stay in the host's group after a swap and leave it yourself. If you had the old option off, both start off.

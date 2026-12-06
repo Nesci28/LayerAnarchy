@@ -4,7 +4,7 @@ local Swap = {}
 LA.Swap = Swap
 
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
-local JOIN_WAIT, VERDICT_AFTER, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 3, 6, 3
+local JOIN_WAIT, VERDICT_AFTER, GIVE_UP, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 15, 3, 6, 3
 local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR, CONFIRM_FOR = 6, 90, 3, 4, 120, 10, 600, 5
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
@@ -24,6 +24,7 @@ function Swap.Landed() return landed end
 function Swap.MovedBack()
   local key = landed and LA.NameKey(landed.host)
   if key then bounced[key] = GetTime() end
+  LA.Stats.Note("back")
 end
 
 local function bouncedRecently(key) return bounced[key] ~= nil and GetTime() - bounced[key] < BOUNCE_FOR end
@@ -413,13 +414,19 @@ function Swap.View(v)
   return true
 end
 
+-- A move can land seconds late, and leaving the group first undoes it: while the host stands apart, wait up to GIVE_UP
 local function verdict(s, join)
   if cur ~= s or s.phase ~= "joined" or s.joins ~= join then return end
   local unit = LA.LeaderUnit()
   local apart = unit ~= nil and LA.PhaseOf(unit) == SHARDING
   local hostZone = unit and LA.ZoneOf(LA.Safe(C_Map.GetBestMapForUnit(unit)))
+  local otherZone = hostZone ~= nil and hostZone ~= LA.ZoneMapID()
+  local waited = GetTime() - s.joinedAt
+  if apart and not otherZone and waited < GIVE_UP then return LA.After(GIVE_UP - waited, verdict, s, join) end
+  LA.Log("verdict", otherZone and "other zone" or apart and "not moved" or s.crossShard and "refused" or "same layer",
+    s.host, LA.Seconds(waited))
   leave(s, "verdict")
-  if hostZone and hostZone ~= LA.ZoneMapID() then return retry("zone", "Other zone – retrying") end
+  if otherZone then return retry("zone", "Other zone – retrying") end
   if apart then return retry("ended", "Not moved – retrying") end
   -- the host was on another layer when it invited and is on ours now: the game refused to move us and moved it
   if s.crossShard then
@@ -431,7 +438,7 @@ local function verdict(s, join)
 end
 
 local function checkJoin(s, phaseAt)
-  if cur == s and s.phaseAt == phaseAt then retry("ended") end
+  if cur == s and s.phase == "joining" and s.phaseAt == phaseAt then retry("ended") end
 end
 
 local function wanted(s, key, friend)
@@ -530,6 +537,7 @@ local function credit(s, why)
   LA.Limit.Moved(LA.ZoneMapID())
   s.epochBefore = LA.LayerEpoch()
   LA.Moved(why)
+  if s.joinedAt then LA.Log("move", why, s.host, LA.Seconds(GetTime() - s.joinedAt) .. " after joining") end
   LA.Layers.Landed(s.host)
   landed = { host = s.host, joinedAt = s.joinedAt, movedAt = GetTime(), phase = s.hostPhase }
 end
@@ -577,6 +585,7 @@ local function onGroupLeft()
     return finishMoved(s)
   end
   if s.phase ~= "joined" or s.leaving then return end
+  LA.Log("group ended", s.host, LA.Seconds(GetTime() - s.joinedAt) .. " after joining", LA.RefreshNote())
   if removedByHost() then
     retry("removed", "Removed by " .. s.host .. " – retrying")
   else
