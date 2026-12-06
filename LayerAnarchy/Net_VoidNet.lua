@@ -296,6 +296,7 @@ join = function()
   waiting = false
   local hour = hourNow()
   local slot = slotFor(hour)
+  setSlot(hour, slot)
   local name, pw = derive(slot, hour, side())
   if chan and chan.name == name and GetTime() - chan.at < JOIN_DEBOUNCE then return end
   chan = { name = name, hour = hour, slot = slot, at = GetTime() }

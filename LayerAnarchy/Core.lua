@@ -82,8 +82,9 @@ local counts = {}
 local function logIndex(db) return db.logAt or (#db.log % LOG_MAX + 1) end
 
 local function logText(kind, ...)
-  local parts = { tostring(kind) }
-  for i = 1, select("#", ...) do
+  local parts, n = { tostring(kind) }, select("#", ...)
+  while n > 0 and select(n, ...) == nil do n = n - 1 end
+  for i = 1, n do
     local v = select(i, ...)
     parts[i + 1] = secret(v) and "<secret>" or tostring(v)
   end
