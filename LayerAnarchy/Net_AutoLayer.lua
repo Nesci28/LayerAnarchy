@@ -34,13 +34,13 @@ end
 
 local function buildNames()
   names, lists, listByBase = {}, {}, {}
+  addList(LIST_ROOT)
   local t, realm = C_DateAndTime.GetCurrentCalendarTime(), GetRealmName()
   local d, m, y = t.monthDay, t.month, t.year
   local days = {
     ("%02d-%02d-%04d"):format(d, m, y), ("%04d-%02d-%02d"):format(y, m, d), ("%02d-%02d-%04d"):format(m, d, y),
   }
   for _, day in ipairs(days) do addList(LIST_ROOT .. adlerHex(realm .. "-" .. day)) end
-  addList(LIST_ROOT)
 end
 
 local function segment()
@@ -85,23 +85,41 @@ local function decode(code)
   if v >= 1 then return v end
 end
 
-local function onJoined(name, id) if not id then failed[name] = true end end
-
-local function joinAll()
-  if not ready or joined or not (LA.Setting("help") or LA.Setting("askAutoLayer")) then return end
-  joined = true
+-- AutoLayer hosts sit in all of these and askers post in `layer` first, so one is enough; the next is joined only
+-- when the game refuses the one before, since a refused channel takes up a slot until logout
+local function firstOpen()
   for _, name in ipairs(names) do
-    if not failed[name] then LA.JoinChannel(NET.id, name, nil, onJoined) end
+    if not failed[name] then return name end
   end
 end
 
+local onJoined
+
+local function joinOne()
+  if not ready or joined or not (LA.Setting("help") or LA.Setting("askAutoLayer")) then return end
+  local name = firstOpen()
+  if not name then return end
+  joined = true
+  LA.JoinChannel(NET.id, name, nil, onJoined)
+end
+
+onJoined = function(name, id, why)
+  if id then return end
+  joined = false
+  if not LA.Refusal(why) then return end
+  failed[name] = true
+  joinOne()
+end
+
+local function keepOne() return { [firstOpen() or LIST_ROOT] = true } end
+
 local function newDay()
-  local before = names[1]
+  local before = table.concat(names, " ")
   buildNames()
-  if ready and names[1] ~= before then
-    LA.LeaveChannels(NET.id, lists)
+  if ready and table.concat(names, " ") ~= before then
+    LA.LeaveChannels(NET.id, keepOne())
     joined = false
-    joinAll()
+    joinOne()
   end
   local t = C_DateAndTime.GetCurrentCalendarTime()
   LA.After(DAY - (t.hour * HOUR + t.minute * MINUTE) + DAY_SLACK, newDay)
@@ -202,8 +220,8 @@ end
 
 function NET.OnChannels()
   ready = true
-  LA.LeaveChannels(NET.id, lists)
-  joinAll()
+  LA.LeaveChannels(NET.id, keepOne())
+  joinOne()
 end
 
 function NET.Seen()
@@ -219,11 +237,11 @@ function NET.Seen()
   return most
 end
 
-function NET.Ask() joinAll() end
+function NET.Ask() joinOne() end
 
 function NET.Fallback()
   if postTarget() then return true end
-  if not C_ChatInfo.InChatMessagingLockdown() then joinAll() end
+  if not C_ChatInfo.InChatMessagingLockdown() then joinOne() end
 end
 
 function NET.Prefill(_, ask, onEnd)

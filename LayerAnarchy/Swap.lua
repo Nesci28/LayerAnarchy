@@ -48,7 +48,10 @@ local function ring()
   if LA.db.invitesMuted then PlaySound(SOUNDKIT.IG_PLAYER_INVITE) end
 end
 
+-- With Gamepad UI on, closing the game's popup from an addon runs its controller code tainted, and the game then
+-- blocks SetPreferredGamepadInteractTarget: the popup is left to the player
 local function hidePopup(accepted)
+  if InputUtil.IsGamepadUIEnabled() then return false end
   local dialog = StaticPopup_FindVisible("PARTY_INVITE")
   -- the popup declines on hide unless told the invite was accepted
   if dialog and accepted then dialog.inviteAccepted = 1 end
@@ -305,7 +308,7 @@ function Swap.Stop()
   local phase = s.phase
   finish(phase == "moved" and "moved" or "stopped")
   if phase == "invited" then
-    hidePopup(false)
+    if not hidePopup(false) then pcall(DeclineGroup) end
   elseif phase == "joining" and not IsInGroup() then
     abandonedAt = GetTime()
   elseif phase ~= "asking" and IsInGroup() then
@@ -452,7 +455,7 @@ local function take(s, name, key, crossShard)
   s.host, s.hostKey, s.crossShard, leftToPlayer = name, key, crossShard, nil
   LA.ExpectGroupLines()
   LA.Stats.Note("invite")
-  local auto = LA.Setting("auto")
+  local auto = LA.Setting("auto") and not InputUtil.IsGamepadUIEnabled()
   if auto then
     pcall(AcceptGroup)
     hidePopup(true)

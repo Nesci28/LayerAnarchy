@@ -273,9 +273,10 @@ local function readRoster(callback)
   LA.After(ROSTER_WAIT, readTimeout, r)
 end
 
+-- a refused join stays in the channel list until logout, so a new hour starts on the slot the last one ended on
 local function slotFor(hour)
   local s = db.slots[side()]
-  return s and s.hour == hour and s.slot or 0
+  return s and (s.hour == hour or s.hour == hour - 1) and s.slot or 0
 end
 
 local function setSlot(hour, slot) db.slots[side()] = { hour = hour, slot = slot } end
@@ -298,6 +299,7 @@ join = function()
   local name, pw = derive(slot, hour, side())
   if chan and chan.name == name and GetTime() - chan.at < JOIN_DEBOUNCE then return end
   chan = { name = name, hour = hour, slot = slot, at = GetTime() }
+  LA.Log(NET.id, "join", name, "slot " .. slot)
   LA.LeaveChannels(NET.id, { [name] = true })
   if not LA.ChannelId(name) then joinTries = joinTries + 1 end
   LA.JoinChannel(NET.id, name, pw, onJoined)

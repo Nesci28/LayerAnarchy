@@ -9,7 +9,7 @@ local DEFAULTS = {
 local UNDEFAULTED = { point = true }
 local OTHERS = {
   "LayerSwap", "BuloLayerForever", "ForeverLayers", "AutoLayer", "LayerHopForAutoLayer",
-  "ForeverLayerHop", "VoidLayer", "VoidSweep", "VoidQuest", "VoidGather", "VoidBounty", "VoidDungeon",
+  "ForeverLayerHop", "VoidLayer", "VoidSweep", "VoidQuest", "VoidGather", "VoidBounty", "VoidDungeon", "VoidMap", "VoidHonor",
   "ChangeLayer", "LayerHop", "MerrinxUI_LayerHop", "Meshly", "MyLayerTracker",
 }
 local API_CHECKS = {
@@ -61,6 +61,8 @@ local LEFT = { YOU_LEFT = true, SUSPENDED = true }
 -- Forever answers a join it refuses (a ban) with NOT_ALLOWED_IN_CHANNEL, then lists the channel as joined but disabled
 -- until logout: it can't be left, and joining it again sends nothing
 local REFUSED = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL = true, password = true }
+-- refused channels count toward the game's limit until logout; the player keeps room for their own
+local FREE_KEPT = 2
 local MAP_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
 local NOTICE_EVENTS = { "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }
 local EMPTY = {}
@@ -509,6 +511,11 @@ local function startJoin(job)
     return job.onDone(name, id)
   end
   if joins[name] then return end
+  local used, cap = C_ChatInfo.GetNumActiveChannels(), Constants.ChatFrameConstants.MaxChatChannels
+  if used >= cap - FREE_KEPT then
+    LA.Log("channel-skipped", name, ("%d of %d channels"):format(used, cap))
+    return job.onDone(name, nil, "full")
+  end
   joins[name] = job
   LA.db.channels[name] = job.owner
   job.timer = LA.After(JOIN_TIMEOUT, finishJoin, name)
@@ -525,7 +532,7 @@ function LA.LeaveChannels(owner, keep)
   local channels = LA.db.channels
   for name, by in pairs(channels) do
     if by == owner and not keep[name] then
-      if mine[name:lower()] and LA.ChannelId(name) then pcall(LeaveChannelByName, name) end
+      if (mine[name:lower()] or reloaded) and LA.ChannelId(name) then pcall(LeaveChannelByName, name) end
       mine[name:lower()], channels[name] = nil, nil
     end
   end
@@ -588,7 +595,7 @@ end
 local function onPasswordRequest(_, name)
   name = LA.Safe(name)
   if not (name and joins[name]) then return end
-  LA.After(0, StaticPopup_Hide, "CHAT_CHANNEL_PASSWORD", name)
+  if not InputUtil.IsGamepadUIEnabled() then LA.After(0, StaticPopup_Hide, "CHAT_CHANNEL_PASSWORD", name) end
   finishJoin(name, "password")
 end
 
@@ -1282,7 +1289,8 @@ local function channelsText()
   end
   table.sort(list, function(a, b) return a[1] < b[1] end)
   for i, c in ipairs(list) do list[i] = c[2] end
-  return LA.ListText(list, " · ")
+  return ("%d of %d in use · %s"):format(C_ChatInfo.GetNumActiveChannels(), Constants.ChatFrameConstants.MaxChatChannels,
+    LA.ListText(list, " · "))
 end
 
 local function appendAll(lines, more)
