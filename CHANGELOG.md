@@ -5,6 +5,8 @@
 - Fixed: when the game took a few seconds to move you, the swap had already left the host's group, and the game put you back on your old layer. While the host is still on another layer, the swap now stays in the group for up to 15 seconds, as LayerSwap does.
 - Swaps you were moved back from no longer count in the stats.
 - `/la diag` now logs why each join ended, how long each move took, and the game's refresh countdown when the swap leaves a group.
+- The minimized box is now a slim one-line bar: the layers icon, your layer, what's happening, and a **Swap** button, so you can ask for a swap without opening the box first. Clicking the bar still opens it, and it still warns and asks for a second press when the zone is capped.
+- New option **Opacity**: how solid the box looks while your mouse is away from it. It goes fully solid whenever you're on it, the minimized bar, the layers list or a panel. 100% by default, so nothing changes until you move the slider.
 
 ## 0.2.5
 
