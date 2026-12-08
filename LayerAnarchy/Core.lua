@@ -526,7 +526,17 @@ local function startJoin(job)
     return job.onDone(name, id)
   end
   if joins[name] then return end
-  local used, cap = C_ChatInfo.GetNumActiveChannels(), Constants.ChatFrameConstants.MaxChatChannels
+  -- Disabled channels still occupy slots. Pending joins can occupy slots before the list updates.
+  local listed, count = {}, 0
+  for _, channel in channelList() do
+    count = count + 1
+    if type(channel) == "string" then listed[channel:lower()] = true end
+  end
+  local used = math.max(count, C_ChatInfo.GetNumActiveChannels())
+  for pending in pairs(joins) do
+    if not listed[pending:lower()] then used = used + 1 end
+  end
+  local cap = Constants.ChatFrameConstants.MaxChatChannels
   if used >= cap - FREE_KEPT then
     LA.Log("channel-skipped", name, ("%d of %d channels"):format(used, cap))
     return job.onDone(name, nil, "full")
