@@ -441,6 +441,49 @@ local function byRecency(a, b)
   return a.rec.leftAt > b.rec.leftAt
 end
 
+-- Sample the player's General roster only when the client reports a fresh update.
+-- Do not select a channel: VoidNet and the player's channel window share that selection.
+local samples = setmetatable({}, { __mode = "k" })
+local function sampleGeneral(_, index, count)
+  index, count = LA.Safe(index), LA.Safe(count)
+  if not here or not here.rec or here.rec.provisional or here.id ~= zoneNow() then return end
+  if type(index) ~= "number" or type(count) ~= "number" or count < 1 then return end
+  local name, header = GetChannelDisplayInfo(index)
+  name = LA.Safe(name)
+  if LA.Safe(header) or type(name) ~= "string" then return end
+  local base = name:match("^(.-)%s+%-%s+") or name
+  if base ~= "General" and base ~= "Général" then return end
+  samples[here.rec] = { count = count, at = time() }
+end
+
+local function population()
+  local best, compared, tied = nil, 0, false
+  for _, row in ipairs(Layers.List()) do
+    local sample = samples[row.rec]
+    local age = sample and time() - sample.at
+    if age and age >= 0 and age < 300 then
+      print(("%s: %d in General (%s ago); %s"):format(row.name, sample.count, LA.Span(age), row.hosts .. (row.state or "")))
+      if row.here or row.ready then
+        compared = compared + 1
+        if not best or sample.count < best.count then
+          best, tied = { name = row.name, count = sample.count }, false
+        elseif sample.count == best.count then
+          tied = true
+        end
+      end
+    else
+      print(row.name .. ": General count unknown")
+    end
+  end
+  if compared < 2 then
+    print("For a comparison, open General's channel roster on two confirmed, reachable layers within five minutes.")
+  elseif tied then
+    print("Several reachable layers share the lowest observed General count.")
+  else
+    print("Lowest observed General count among reachable layers: " .. best.name)
+  end
+end
+
 function Layers.List()
   local z, n = here, 0
   if z and z.rec then
@@ -522,4 +565,6 @@ function Layers.Init()
   end)
   for event, unit in pairs(UNIT_EVENTS) do LA.On(event, function() see(unit) end) end
   LA.Command("diag layers", printLayers)
+  LA.On("CHANNEL_ROSTER_UPDATE", sampleGeneral)
+  LA.Command("pop", population)
 end

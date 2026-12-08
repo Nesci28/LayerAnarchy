@@ -39,6 +39,7 @@ I wanted one that talks to all of them and stays out of my way, so I made **Laye
 
 - `/la` shows or hides the window
 - `/la swap` swaps
+- `/la pop` compares recent General channel counts in your zone. Open General's member list on each confirmed layer to collect a sample. Counts expire after five minutes and only measure channel membership.
 - `/la focus` puts the controller on the window
 - `/la diag` (or **Diagnostics** in the options) opens a report to copy into bug reports
 
